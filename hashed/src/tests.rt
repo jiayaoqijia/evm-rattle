@@ -1,6 +1,7 @@
 //! The root against the one that `trie` works out from a list, and two keys with one hash
 
 use super::*;
+use keccak::keccak256;
 use trie::{Entry, nibbles, root};
 
 fn entry(key: u64, value: u8) -> Entry {

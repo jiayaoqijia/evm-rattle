@@ -5,6 +5,7 @@
 mod kept;
 mod nodes;
 mod paths;
+mod rows;
 mod tests;
 
 pub use kept::{key_of, Kept};

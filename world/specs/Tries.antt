@@ -5,12 +5,12 @@
 from Prim.Native.Nat use ℕ
 from Rattle.hashed.specs use HasRoot, Leaves, no_values
 from Rattle.rlp.specs use fixed, number, sequence, string
-from Rattle.tables.specs use has_place, is_held, layered, over
+from Rattle.tables.specs use has_place, layered, over
 from Rattle.world.specs use Account, World, hash_of, is_empty, or_empty, or_zero
 from RattleGenerated.Prelude use ⊤
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
-from std.List use List, ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -97,3 +97,8 @@ Marks accounts slots stale stale' slots_were slots_are =
     × ((address key : ℕ) → slots_were address key ≡ true → slots_are address key ≡ true)
     × ((address : ℕ) → has_place 0 address accounts ≡ true → stale' address ≡ true)
     × ((address key : ℕ) → has_place address key slots ≡ true → slots_are address key ≡ true)
+
+-- The second part of each pair
+abbrev pub keys_of : List (ℕ × ℕ) → List ℕ
+keys_of [] = []
+keys_of (place ∷ rest) = place.1 ∷ keys_of rest

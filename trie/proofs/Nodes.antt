@@ -6,13 +6,14 @@ from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.keccak.specs use keccak256
 from Rattle.rlp.specs use sequence, string
 use Rattle.trie.crate.needs as needs
-from Rattle.trie.specs use Entry, child, compact, each, ended, node, prefix, under
+from Rattle.trie.crate.proofs.Rows use joined-listed
+from Rattle.trie.specs use Entry, child, compact, each, ended, joined, listed, node, prefix, under
 from Rattle.trie.specs.Lemmas.Nodes use node_more, node_one, prefix_fits, under_longer
 from RattleGenerated.Prelude use Some
 from native.Bool use ltb
 from native.List use drop, drop-take, elements, get_elem?, length, lengths, take
 from std.Bool use Bool, cond, false, true
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ap₂, sym, ◌∙◌, ◌≡◌
 
@@ -117,11 +118,13 @@ nodes-node-returns-then-len-eq1 known =
       grind only (with_elements, known.deref-then-len-eq1-3.ensures.value) in
     let whole : known.borrow-put_list.new
         ≡ sequence (string (compact (drop from first.path) true) ++ string first.value) =
-      built sequence known.new-inside.result known.new-inside.result known.borrow-put_string-then-len-eq1.new
+      built sequence known.with_capacity-inside.result known.with_capacity-inside.result
+        known.borrow-put_string-then-len-eq1.new
         known.borrow-put_string-then-len-eq1-2.new known.deref-then-len-eq1-3.result.now known.new-out.result
         known.borrow-put_list.new (string (compact (drop from first.path) true)) (string first.value)
-        known.new-inside.ensures.value
-        (known.put_string-then-len-eq1.ensures.value ∙ ap (λ (it : List ℕ). known.new-inside.result ++ string it) key)
+        known.with_capacity-inside.ensures.value
+        (known.put_string-then-len-eq1.ensures.value
+          ∙ ap (λ (it : List ℕ). known.with_capacity-inside.result ++ string it) key)
         (known.put_string-then-len-eq1-2.ensures.value
           ∙ ap (λ (it : List ℕ). known.borrow-put_string-then-len-eq1.new ++ string it) held)
         items known.new-out.ensures.value known.put_list.ensures.value in
@@ -167,13 +170,14 @@ nodes-node-returns known =
         let items : known.deref-2.result.now ≡ way.borrow-put_child.new =
           grind only (with_elements, known.deref-2.ensures.value, way.inside-is) in
         let whole : known.borrow-put_list-2.new ≡ extension =
-          built sequence known.new-inside.result known.new-inside.result way.borrow-put_string-then-same-gt0.new
+          built sequence known.with_capacity-inside.result known.with_capacity-inside.result
+            way.borrow-put_string-then-same-gt0.new
             way.borrow-put_child.new known.deref-2.result.now known.new-out.result known.borrow-put_list-2.new
             (string (compact (take (prefix entries level) (drop level first.path)) false))
             (child (node fuel entries (level + prefix entries level)))
-            known.new-inside.ensures.value
+            known.with_capacity-inside.ensures.value
             (way.put_string-then-same-gt0.ensures.value
-              ∙ ap (λ (it : List ℕ). known.new-inside.result ++ string it) key)
+              ∙ ap (λ (it : List ℕ). known.with_capacity-inside.result ++ string it) key)
             (way.put_child.ensures.value
               ∙ ap (λ (it : List ℕ). way.borrow-put_string-then-same-gt0.new ++ child it) below)
             items known.new-out.ensures.value known.put_list-2.ensures.value in
@@ -183,22 +187,26 @@ nodes-node-returns known =
           grind only (way.if-same-gt0.is, known.prefix-same.ensures.value) in
         let all : way.loop-nibble.nibble ≡ 16 =
           omega only (way.loop-nibble-test.is, way.loop-nibble.invariant.1) in
-        let children : way.loop-nibble.inside
-            ≡ each (λ (nibble : ℕ). child (node fuel (under level nibble entries) (suc level))) 16 =
-          way.loop-nibble.invariant.0
-          ∙ ap (λ (n : ℕ). each (λ (nibble : ℕ). child (node fuel (under level nibble entries) (suc level))) n) all in
-        let held : way.deref-else-same-gt0.result.now ≡ ended level entries [] =
-          grind only (with_elements, way.deref-else-same-gt0.ensures.value) ∙ way.ended.ensures.value in
+        let f : ℕ → List ℕ = λ (nibble : ℕ). child (node fuel (under level nibble entries) (suc level)) in
+        let children : way.deref-else-same-gt0.result.now ≡ listed f 16 =
+          grind only (with_elements, way.deref-else-same-gt0.ensures.value) ∙ way.done.ensures.value
+          ∙ way.loop-nibble.invariant.0 ∙ ap (listed f) all in
+        let inside : way.borrow-put_all.new ≡ each f 16 =
+          way.put_all.ensures.value
+          ∙ ap₂ (λ (a : List ℕ) (b : List (List ℕ)). a ++ joined b) known.with_capacity-inside.ensures.value children
+          ∙ joined-listed f 16 in
+        let held : way.deref-else-same-gt0-2.result.now ≡ ended level entries [] =
+          grind only (with_elements, way.deref-else-same-gt0-2.ensures.value) ∙ way.ended.ensures.value in
         let items : known.deref-2.result.now ≡ way.borrow-put_string-else-same-gt0.new =
           grind only (with_elements, known.deref-2.ensures.value, way.inside-is) in
         let whole : known.borrow-put_list-2.new ≡ branch =
-          built_after sequence way.loop-nibble.inside way.borrow-put_string-else-same-gt0.new
+          built_after sequence way.borrow-put_all.new way.borrow-put_string-else-same-gt0.new
             known.deref-2.result.now known.new-out.result known.borrow-put_list-2.new
             (each (λ (nibble : ℕ). child (node fuel (under level nibble entries) (suc level))) 16)
             (string (ended level entries []))
-            children
+            inside
             (way.put_string-else-same-gt0.ensures.value
-              ∙ ap (λ (it : List ℕ). way.loop-nibble.inside ++ string it) held)
+              ∙ ap (λ (it : List ℕ). way.borrow-put_all.new ++ string it) held)
             items known.new-out.ensures.value known.put_list-2.ensures.value in
         whole ∙ sym (step ∙ ap (λ (it : Bool). cond it extension branch) none)
     ]

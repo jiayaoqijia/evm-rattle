@@ -3,9 +3,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌%◌, ◌-◌, ◌≤◌
-from Rattle.keccak.crate.given use permutation-permute-given, sponge-keccak256-given
-from Rattle.keccak.specs use absorb, rounds
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use ◌⊎◌
+from Rattle.keccak.crate.given use
+    each-keccak256_each-given, four-permute_four-given, permutation-permute-given, sponge-keccak256-given
+from Rattle.keccak.specs use absorb, one_of, rounds
+from Rattle.keccak.specs.Lanes use Has, Lane, Right, to_come
+from native.List use drop, length
 from std.List use [], ◌∷◌
 from std.Path use ◌≡◌
 
@@ -19,8 +23,35 @@ permutation-permute = record {
   loop-i-measure = λ now. 24 - now.i;
 }
 
+abbrev pub four-permute_four {𝓁} : four-permute_four-given {𝓁, _}
+four-permute_four = record {
+  loop-i = λ now.
+    (now.i ≤ 24) × (now.i % 2 ≡ 0)
+    × ((k : ℕ) → k < 4 →
+      [ now.a0 k, now.a1 k, now.a2 k, now.a3 k, now.a4 k, now.a5 k, now.a6 k, now.a7 k, now.a8 k, now.a9 k,
+        now.a10 k, now.a11 k, now.a12 k, now.a13 k, now.a14 k, now.a15 k, now.a16 k, now.a17 k, now.a18 k,
+        now.a19 k, now.a20 k, now.a21 k, now.a22 k, now.a23 k, now.a24 k ]
+      ≡ rounds now.i (one_of k now.state));
+  loop-i-measure = λ now. 24 - now.i;
+}
+
 abbrev pub sponge-keccak256 {𝓁} : sponge-keccak256-given {𝓁, _}
 sponge-keccak256 = record {
   loop-i = λ now. (now.i ≤ now.blocks) × (now.state ≡ absorb now.i now.«data».now);
   loop-i-measure = λ now. now.blocks - now.i;
+}
+
+-- Each lane is on its way, and each message that was handed out is done or in a lane.
+abbrev pub each-keccak256_each {𝓁} : each-keccak256_each-given {𝓁, _}
+each-keccak256_each = record {
+  loop-w0 = λ now.
+    (now.next ≤ length now.messages.now) × (length now.out ≡ length now.messages.now)
+    × Lane now.messages.now now.next now.w0 (one_of 0 now.state)
+    × Lane now.messages.now now.next now.w1 (one_of 1 now.state)
+    × Lane now.messages.now now.next now.w2 (one_of 2 now.state)
+    × Lane now.messages.now now.next now.w3 (one_of 3 now.state)
+    × ((j : ℕ) → j < now.next →
+      Right now.messages.now now.out j ⊎ Has now.w0 j ⊎ Has now.w1 j ⊎ Has now.w2 j ⊎ Has now.w3 j);
+  loop-w0-measure = λ now.
+    now.w0.left + now.w1.left + now.w2.left + now.w3.left + to_come (drop now.next now.messages);
 }

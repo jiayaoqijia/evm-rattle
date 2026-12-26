@@ -1,0 +1,198 @@
+-- What the operations on vectors do for each state
+from RattleGenerated.Prelude use ThisTarget
+mod Four ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr, ◌⊎◌
+from Rattle.keccak.crate.needs use
+    four-impl-Four-beside-returns-goal, four-impl-Four-chosen-returns-goal,
+    four-impl-Four-masked-returns-clause-empties-goal, four-impl-Four-masked-returns-clause-keeps-goal,
+    four-impl-Four-parity-returns-goal,
+    four-impl-Four-plus-returns-goal, four-impl-Four-turned-returns-goal, four-impl-Four-xor-returns-goal
+from Rattle.keccak.specs use complement, rotl
+from native.Bits use bit_and-two-pow-sub-one, bit_and-zero
+from native.Nat use mod-eq_of_lt, zero-div, zero-mul
+from native.List use get_or, get_or-replicate, length, replicate
+from std.List use List, [], map, zip_with, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- Lane k of what comes out of two vectors. Past the end there are zeros.
+both : (f : ℕ → ℕ → ℕ) (a b : List ℕ) → length a ≡ length b → f 0 0 ≡ 0 → (k : ℕ)
+    → get_or (zip_with f a b) k 0 ≡ f (get_or a k 0) (get_or b k 0)
+unfolding zip_with
+both f [] [] _ none k = sym none
+both f [] (_ ∷ _) same _ _ = absurd (omega only same)
+both f (_ ∷ _) [] same _ _ = absurd (omega only same)
+both f (_ ∷ _) (_ ∷ _) _ _ zero = refl
+both f (_ ∷ a) (_ ∷ b) same none (suc k) = both f a b (omega only same) none k
+
+-- Lane k of a vector with the same number everywhere, if a zero does the same past the end
+shifted : (f : ℕ → ℕ) (n : ℕ) (op : ℕ → ℕ → ℕ) (a : List ℕ) (count : ℕ) → length a ≡ count
+    → ((x : ℕ) → op x n ≡ f x) → f 0 ≡ 0 → (k : ℕ)
+    → get_or (zip_with op a (replicate count n)) k 0 ≡ f (get_or a k 0)
+unfolding replicate zip_with
+shifted f n op [] _ _ _ none k = sym none
+shifted f n op (_ ∷ _) zero same _ _ _ = absurd (omega only same)
+shifted f n op (x ∷ _) (suc _) _ is _ zero = is x
+shifted f n op (_ ∷ a) (suc count) same is none (suc k) = shifted f n op a count (omega only same) is none k
+
+flipped : (b c : List ℕ) → length b ≡ length c → (k : ℕ)
+    → get_or (zip_with bit_and (map complement b) c) k 0 ≡ bit_and (complement (get_or b k 0)) (get_or c k 0)
+unfolding zip_with
+flipped [] [] _ _ = sym (bit_and-zero (complement 0))
+flipped [] (_ ∷ _) same _ = absurd (omega only same)
+flipped (_ ∷ _) [] same _ = absurd (omega only same)
+flipped (_ ∷ _) (_ ∷ _) _ zero = refl
+flipped (_ ∷ b) (_ ∷ c) same (suc k) = flipped b c (omega only same) k
+
+-- The same for the results of the code's steps, which all have four lanes
+summed : {a b sum : List ℕ} → length a ≡ 4 → length b ≡ 4 → sum ≡ zip_with bit_xor a b → (k : ℕ)
+    → get_or sum k 0 ≡ bit_xor (get_or a k 0) (get_or b k 0)
+summed {a} {b} four too is k = ap (λ it. get_or it k 0) is ∙ both bit_xor a b (four ∙ sym too) refl k
+
+-- Two shifts and a sum turn a lane.
+turns : {a up down sum : List ℕ} (n : ℕ) → 0 < n → n < 64 → length a ≡ 4 → length up ≡ 4 → length down ≡ 4
+    → up ≡ zip_with (λ x y. x * 2 ^ (y % 64) % 2 ^ 64) a (replicate 4 n)
+    → down ≡ zip_with (λ x y. x / 2 ^ (y % 64)) a (replicate 4 (64 - n))
+    → sum ≡ zip_with (λ x y. (x + y) % 2 ^ 64) up down
+    → (k : ℕ) → get_or sum k 0 ≡ rotl n (get_or a k 0)
+turns {a} {up} {down} {sum} n some small four up_four down_four is_up is_down is_sum k =
+    let x = get_or a k 0 in
+    let left : n % 64 ≡ n = omega only small in
+    let right : (64 - n) % 64 ≡ 64 - n = omega only (some, small) in
+    let u : get_or up k 0 ≡ x * 2 ^ n % 2 ^ 64 =
+      ap (λ it. get_or it k 0) is_up
+      ∙ shifted (λ x. x * 2 ^ n % 2 ^ 64) n (λ x y. x * 2 ^ (y % 64) % 2 ^ 64) a 4 four
+        (λ x. ap (λ m. x * 2 ^ m % 2 ^ 64) left)
+        (let none : 0 * 2 ^ n ≡ 0 = zero-mul (2 ^ n) in ap (λ m. m % 2 ^ 64) none) k in
+    let d : get_or down k 0 ≡ x / 2 ^ (64 - n) =
+      ap (λ it. get_or it k 0) is_down
+      ∙ shifted (λ x. x / 2 ^ (64 - n)) (64 - n) (λ x y. x / 2 ^ (y % 64)) a 4 four
+        (λ x. ap (λ m. x / 2 ^ m) right) (zero-div (2 ^ (64 - n))) k in
+    ap (λ it. get_or it k 0) is_sum ∙ both (λ x y. (x + y) % 2 ^ 64) up down (up_four ∙ sym down_four) refl k
+    ∙ ap₂ (λ u d. (u + d) % 2 ^ 64) u d ∙ low (x * 2 ^ n) (x / 2 ^ (64 - n))
+  where
+    low : (a b : ℕ) → (a % 2 ^ 64 + b) % 2 ^ 64 ≡ (a + b) % 2 ^ 64
+    low a b = omega only
+
+-- A vector's value is a function, so two are the same if they are for each k.
+pub four-impl-Four-parity-returns {𝓁} : four-impl-Four-parity-returns-goal {𝓁}
+four-impl-Four-parity-returns known =
+    let a = known.fields_of-a.lanes in
+    let b = known.fields_of-b.lanes in
+    let c = known.fields_of-c.lanes in
+    let d = known.fields_of-d.lanes in
+    let e = known.fields_of-e.lanes in
+    let s1 = summed known.ranges-fields_of-a.a-lanes-length known.ranges-fields_of-b.b-lanes-length
+      known.bitxor.ensures.value in
+    let s2 = summed known.bitxor.range-length known.ranges-fields_of-c.c-lanes-length known.bitxor-2.ensures.value in
+    let s3 = summed known.bitxor-2.range-length known.ranges-fields_of-d.d-lanes-length
+      known.bitxor-3.ensures.value in
+    let s4 = summed known.bitxor-3.range-length known.ranges-fields_of-e.e-lanes-length
+      known.bitxor-4.ensures.value in
+    let is : (k : ℕ) → get_or known.bitxor-4.result k 0
+        ≡ bit_xor (bit_xor (bit_xor (bit_xor (get_or a k 0) (get_or b k 0)) (get_or c k 0)) (get_or d k 0))
+          (get_or e k 0) =
+      λ k. cc only (s1 k, s2 k, s3 k, s4 k) in
+    let fa = sym known.fields_of-a.is in
+    let fb = sym known.fields_of-b.is in
+    let fc = sym known.fields_of-c.is in
+    let fd = sym known.fields_of-d.is in
+    let fe = sym known.fields_of-e.is in
+    (λ i k. is k i)
+    ∙ λ i k. bit_xor (bit_xor (bit_xor (bit_xor (fa i k) (fb i k)) (fc i k)) (fd i k)) (fe i k)
+
+pub four-impl-Four-xor-returns {𝓁} : four-impl-Four-xor-returns-goal {𝓁}
+four-impl-Four-xor-returns known =
+    let is = summed known.ranges-fields_of-a.a-lanes-length known.ranges-fields_of-b.b-lanes-length
+      known.bitxor.ensures.value in
+    let a = sym known.fields_of-a.is in
+    let b = sym known.fields_of-b.is in
+    (λ i k. is k i) ∙ λ i k. bit_xor (a i k) (b i k)
+
+pub four-impl-Four-beside-returns {𝓁} : four-impl-Four-beside-returns-goal {𝓁}
+four-impl-Four-beside-returns known =
+    let is = summed known.ranges-fields_of-a.a-lanes-length known.add-turned.range-length
+      known.bitxor.ensures.value in
+    let turn = turns 1 omega omega known.ranges-fields_of-b.b-lanes-length known.shl.range-length
+      known.shr.range-length
+      (known.shl.ensures.value ∙ ap (zip_with (λ x y. x * 2 ^ (y % 64) % 2 ^ 64) known.fields_of-b.lanes)
+        known.splat.ensures.value)
+      (known.shr.ensures.value ∙ ap (zip_with (λ x y. x / 2 ^ (y % 64)) known.fields_of-b.lanes)
+        known.splat-2.ensures.value)
+      known.add-turned.ensures.value in
+    let a = sym known.fields_of-a.is in
+    let b = sym known.fields_of-b.is in
+    (λ i k. is k i) ∙ (λ i k. bit_xor (get_or known.fields_of-a.lanes k 0) (turn k i))
+    ∙ λ i k. bit_xor (a i k) (rotl 1 (b i k))
+
+pub four-impl-Four-turned-returns {𝓁} : four-impl-Four-turned-returns-goal {𝓁}
+four-impl-Four-turned-returns generics known =
+    let sum = summed known.ranges-fields_of-a.a-lanes-length known.ranges-fields_of-b.b-lanes-length
+      known.bitxor-sum.ensures.value in
+    let lanes = known.bitxor-sum.result in
+    let turn = turns generics.N known.requires.0 known.requires.1 known.bitxor-sum.range-length
+      known.shl.range-length known.shr.range-length
+      (known.shl.ensures.value ∙ ap (zip_with (λ x y. x * 2 ^ (y % 64) % 2 ^ 64) lanes) known.splat.ensures.value)
+      (known.shr.ensures.value ∙ ap (zip_with (λ x y. x / 2 ^ (y % 64)) lanes) known.splat-2.ensures.value)
+      known.add.ensures.value in
+    let a = sym known.fields_of-a.is in
+    let b = sym known.fields_of-b.is in
+    (λ i k. turn k i) ∙ (λ i k. rotl generics.N (sum k i)) ∙ λ i k. rotl generics.N (bit_xor (a i k) (b i k))
+
+pub four-impl-Four-chosen-returns {𝓁} : four-impl-Four-chosen-returns-goal {𝓁}
+four-impl-Four-chosen-returns known =
+    let is = summed known.ranges-fields_of-a.a-lanes-length known.bitand.range-length known.bitxor.ensures.value in
+    let four = known.ranges-fields_of-b.b-lanes-length ∙ sym known.ranges-fields_of-c.c-lanes-length in
+    let masked : (k : ℕ) → get_or known.bitand.result k 0
+        ≡ bit_and (complement (get_or known.fields_of-b.lanes k 0)) (get_or known.fields_of-c.lanes k 0) =
+      λ k. ap (λ it. get_or it k 0)
+          (known.bitand.ensures.value ∙ ap (λ it. zip_with bit_and it known.fields_of-c.lanes) known.not.ensures.value)
+        ∙ flipped known.fields_of-b.lanes known.fields_of-c.lanes four k in
+    let a = sym known.fields_of-a.is in
+    let b = sym known.fields_of-b.is in
+    let c = sym known.fields_of-c.is in
+    (λ i k. is k i) ∙ (λ i k. bit_xor (get_or known.fields_of-a.lanes k 0) (masked k i))
+    ∙ λ i k. bit_xor (a i k) (bit_and (complement (b i k)) (c i k))
+
+pub four-impl-Four-plus-returns {𝓁} : four-impl-Four-plus-returns-goal {𝓁}
+four-impl-Four-plus-returns known k below =
+    summed known.ranges-fields_of-a.a-lanes-length known.splat.range-length known.bitxor.ensures.value k
+    ∙ ap₂ bit_xor (ap (λ (it : ℕ → ℕ). it k) (sym known.fields_of-a.is))
+      (ap (λ it. get_or it k 0) known.splat.ensures.value ∙ get_or-replicate known.args.constant 0 4 below)
+
+-- Past the end there are zeros, so every lane fits in 64 bits.
+past_end : (a : List ℕ) (k : ℕ) → length a ≤ k → get_or a k 0 ≡ 0
+past_end [] _ _ = refl
+past_end (_ ∷ _) zero below = absurd (omega only below)
+past_end (_ ∷ a) (suc k) below = past_end a k (omega only below)
+
+small : (a : List ℕ) → length a ≡ 4 → ((i : ℕ) → i < 4 → get_or a i 0 < 2 ^ 64) → (k : ℕ) → get_or a k 0 < 2 ^ 64
+small a four each k =
+    let cases : (k < 4) ⊎ (4 ≤ k) = omega only in
+    elim cases [
+      inl inside ↦ each k inside
+    | inr outside ↦ let none = past_end a k (omega only (four, outside)) in omega only none
+    ]
+
+pub four-impl-Four-masked-returns-clause-keeps {𝓁} : four-impl-Four-masked-returns-clause-keeps-goal {𝓁}
+four-impl-Four-masked-returns-clause-keeps known k full =
+    let a = known.fields_of-a.lanes in
+    let mask = known.fields_of-mask.lanes in
+    let four = known.ranges-fields_of-a.a-lanes-length in
+    let ones : get_or mask k 0 ≡ 2 ^ 64 - 1 = ap (λ (it : ℕ → ℕ). it k) (sym known.fields_of-mask.is) ∙ full in
+    ap (λ it. get_or it k 0) known.bitand.ensures.value
+    ∙ both bit_and a mask (four ∙ sym known.ranges-fields_of-mask.mask-lanes-length) refl k
+    ∙ ap (bit_and (get_or a k 0)) ones ∙ bit_and-two-pow-sub-one 64 (get_or a k 0)
+    ∙ mod-eq_of_lt (small a four known.ranges-fields_of-a.a-lanes-lanes k)
+    ∙ ap (λ (it : ℕ → ℕ). it k) (sym known.fields_of-a.is)
+
+pub four-impl-Four-masked-returns-clause-empties {𝓁} : four-impl-Four-masked-returns-clause-empties-goal {𝓁}
+four-impl-Four-masked-returns-clause-empties known k empty =
+    let a = known.fields_of-a.lanes in
+    let mask = known.fields_of-mask.lanes in
+    let zeros : get_or mask k 0 ≡ 0 = ap (λ (it : ℕ → ℕ). it k) (sym known.fields_of-mask.is) ∙ empty in
+    ap (λ it. get_or it k 0) known.bitand.ensures.value
+    ∙ both bit_and a mask
+      (known.ranges-fields_of-a.a-lanes-length ∙ sym known.ranges-fields_of-mask.mask-lanes-length) refl k
+    ∙ ap (bit_and (get_or a k 0)) zeros ∙ bit_and-zero (get_or a k 0)

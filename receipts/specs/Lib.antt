@@ -11,6 +11,8 @@ from native.List use get_or, replicate, set
 from std.Bool use Bool, cond
 from std.List use List, [], ◌++◌, ◌∷◌
 
+pub mod Lemmas
+
 -- ---- The filter
 
 -- Which of the 2048 bits two bytes of a hash name, counted from the highest bit of the first byte

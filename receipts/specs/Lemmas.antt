@@ -1,0 +1,39 @@
+-- The filter of some logs, from the hashes of all their entries
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.keccak.specs use keccak256
+from Rattle.receipts.specs use added, logs_added, marked, place, topics_added
+from Rattle.world.specs use Log
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+-- `added`, for an entry with this hash
+abbrev pub by_hash : (bloom hash : List ℕ) → List ℕ
+by_hash bloom hash = marked (marked (marked bloom (place hash 0)) (place hash 2)) (place hash 4)
+
+abbrev pub by_hashes : (bloom : List ℕ) → List (List ℕ) → List ℕ
+by_hashes bloom [] = bloom
+by_hashes bloom (hash ∷ rest) = by_hashes (by_hash bloom hash) rest
+
+abbrev pub entries_of_topics : List ℕ → List (List ℕ)
+entries_of_topics [] = []
+entries_of_topics (topic ∷ rest) = big_endian 32 topic ∷ entries_of_topics rest
+
+-- What the logs add, in order
+abbrev pub entries : List Log → List (List ℕ)
+entries [] = []
+entries (log ∷ rest) = (big_endian 20 log.address ∷ entries_of_topics log.topics) ++ entries rest
+
+pub topics_hashed : (bloom : List ℕ) (topics : List ℕ) (more : List (List ℕ))
+  → by_hashes bloom (map keccak256 (entries_of_topics topics ++ more))
+  ≡ by_hashes (topics_added bloom topics) (map keccak256 more)
+topics_hashed _ [] _ = refl
+topics_hashed bloom (topic ∷ rest) more = topics_hashed (added bloom (big_endian 32 topic)) rest more
+
+pub logs_hashed : (bloom : List ℕ) (logs : List Log)
+  → by_hashes bloom (map keccak256 (entries logs)) ≡ logs_added bloom logs
+logs_hashed _ [] = refl
+logs_hashed bloom (log ∷ rest) =
+  topics_hashed (added bloom (big_endian 20 log.address)) log.topics (entries rest)
+  ∙ logs_hashed (topics_added (added bloom (big_endian 20 log.address)) log.topics) rest

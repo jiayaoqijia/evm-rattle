@@ -4,8 +4,8 @@ mod Hash ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use bit_or, suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
 from Rattle.keccak.crate.needs use
-    sponge-absorb-returns-goal, sponge-digest-returns-goal, sponge-keccak256-loop-i-preserved-goal,
-    sponge-keccak256-returns-goal, sponge-last_block-returns-goal
+    sponge-absorb-returns-goal, sponge-bytes_of-returns-goal, sponge-digest-returns-goal,
+    sponge-keccak256-loop-i-preserved-goal, sponge-keccak256-returns-goal, sponge-last_block-returns-goal
 from Rattle.keccak.crate.proofs.Lists use twenty_five
 from Rattle.keccak.crate.proofs.Sponge use absorbed, filled, four_lanes, mixed, written
 from Rattle.keccak.specs use absorb, fill, keccak_f, of_bytes, to_bytes, xor
@@ -56,9 +56,8 @@ sponge-last_block-returns known =
     ∙ filled rest free old size (ap (λ it. get_elem? it 135) (sym first) ∙ known.element-last-2.is)
     ∙ ap (λ it. it ++ fill free) is_rest
 
-pub sponge-digest-returns {𝓁} : sponge-digest-returns-goal {𝓁}
-sponge-digest-returns known =
-    let state = known.args.state.now in
+pub sponge-bytes_of-returns {𝓁} : sponge-bytes_of-returns-goal {𝓁}
+sponge-bytes_of-returns known =
     -- The bytes after each write
     let b1 = known.borrow-chunk_at_mut.new in
     let b2 = known.borrow-chunk_at_mut-2.new in
@@ -85,9 +84,13 @@ sponge-digest-returns known =
     ∙ ap (λ it. all ++ it)
       (drop_of_length-le b4 {i = 32} (omega only known.ranges-returned-bytes-4.bytes-length))
     ∙ append-nil all
-    ∙ rw (g0.ensures.value, g1.ensures.value, g2.ensures.value, g3.ensures.value)
-      (four_lanes state known.element-state.is known.element-state-2.is known.element-state-3.is
-        known.element-state-4.is)
+    ∙ rw (g0.ensures.value, g1.ensures.value, g2.ensures.value, g3.ensures.value) refl
+
+pub sponge-digest-returns {𝓁} : sponge-digest-returns-goal {𝓁}
+sponge-digest-returns known =
+    known.bytes_of.ensures.value
+    ∙ four_lanes known.args.state.now known.element-state.is known.element-state-2.is known.element-state-3.is
+      known.element-state-4.is
 
 pub sponge-keccak256-loop-i-preserved {𝓁} : sponge-keccak256-loop-i-preserved-goal {𝓁}
 sponge-keccak256-loop-i-preserved known =

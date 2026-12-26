@@ -1,7 +1,7 @@
 //! The tries under the root of the state, kept from block to block
 
 use crate::Account;
-use hashed::Hashed;
+use hashed::{Hashed, hashes};
 use rlp::{put_fixed, put_list, put_number, put_string};
 use std::marker::Model;
 use std::mem;
@@ -13,7 +13,7 @@ ghost { from Rattle.tables.specs use empty_grid, has, has_place, is_held, layere
 ghost {
     from Rattle.world.specs.Tries use
         AccountIs, Exact, Fits, Long, Marks, StorageRoot, Tracked as Followed, Tries as Kinds, account_bytes, fresh,
-        fresh_slots, leaf, slot_bytes
+        fresh_slots, keys_of, leaf, slot_bytes
 };
 ghost { from std.Option use none };
 
@@ -54,6 +54,17 @@ fn slot_bytes(held: Option<&U256>) -> Option<Vec<u8>>
     Some(value)
 }
 
+/// The keys of these places, without the addresses
+fn keys_of(places: &[(U256, U256)]) -> Vec<U256>
+    ensures { result ≡ keys_of places.now }
+{
+    let mut keys = Vec::with_capacity(places.len());
+    for place in places {
+        keys.push(place.1);
+    }
+    keys
+}
+
 /// Brings the slots at these places up to date. False if two keys have the same hash.
 fn set_slots(storage: &mut Table<Hashed>, slots: &Journal<U256>, places: &[(U256, U256)]) -> bool
     requires long { Long storage.old }
@@ -71,13 +82,16 @@ fn set_slots(storage: &mut Table<Hashed>, slots: &Journal<U256>, places: &[(U256
         storage.new address ≡ storage.old address
     }
 {
+    let hashes = hashes(false, &keys_of(places));
+    let mut at = 0;
     for place in places {
         let (address, key) = *place;
         let value = slot_bytes(slots.get(address, key));
         let mut trie = storage.remove(address).unwrap_or(Hashed::new(false));
-        if !trie.set(key, value) {
+        if !trie.set_at(key, &hashes[at], value) {
             return false;
         }
+        at += 1;
         storage.insert(address, trie);
     }
     true
@@ -102,6 +116,7 @@ fn storage_root(storage: &mut Table<Hashed>, address: U256) -> [u8; 32]
 fn set_accounts(
     tries: &mut Hashed, storage: &mut Table<Hashed>, accounts: &Journal<Account>, addresses: &[U256],
 ) -> bool
+    requires short { tries.old.short ≡ true }
     requires others {
         (address : ℕ) → has address addresses.now ≡ false →
         AccountIs (specs.or_empty (accounts.now.now 0 address)) (storage.old address) (tries.old.held address)
@@ -113,6 +128,8 @@ fn set_accounts(
     }
     ensures same { storage.new ≡ storage.old }
 {
+    let hashes = hashes(true, addresses);
+    let mut at = 0;
     for address in addresses {
         let mut value = None;
         if let Some(account) = accounts.get(U256::from_u64(0), *address) {
@@ -121,9 +138,10 @@ fn set_accounts(
                 value = Some(account_bytes(account, &root));
             }
         }
-        if !tries.set(*address, value) {
+        if !tries.set_at(*address, &hashes[at], value) {
             return false;
         }
+        at += 1;
     }
     true
 }

@@ -79,3 +79,23 @@ fn two_blocks()
     ];
     assert!(keccak256(&counted(272)) == digest);
 }
+
+/// Lists of no message up to 11, whose lengths go around the ends of blocks
+#[test]
+fn many_at_once()
+    panics_only_if { ⊤ }
+{
+    for count in 0..12 {
+        for shift in 0..9 {
+            let mut messages = Vec::new();
+            for i in 0..count {
+                messages.push(counted((i * 67 + shift * 34) % 420));
+            }
+            let digests = keccak256_each(&messages);
+            assert!(digests.len() == count);
+            for i in 0..count {
+                assert!(digests[i] == keccak256(&messages[i]));
+            }
+        }
+    }
+}

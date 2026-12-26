@@ -3,21 +3,67 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Lemmas.Auto use with_elements
-from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.core.specs.Numbers.Bits use big_endian
 use Rattle.hashed.crate.needs as needs
+from Rattle.keccak.specs use keccak256
 from Rattle.hashed.specs use Changes, hash, number_of, path
 from Rattle.hashed.specs.Lemmas use
   after_put, after_remove, nothing_there, root_listed, update_other, update_same, which_key
 from Rattle.tables.specs use seen, update
-from Rattle.trie.specs use Entry, Reorders, with_entry, without
-from native.List use elements, lengths
-from std.Bool use Bool, false, true
-from std.List use List
+from Rattle.trie.specs use Reorders, with_entry, without
+from native.List use drop, elements, lengths
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (with_elements, elements, lengths)
+
+-- ---- Hashes that are worked out together
+
+-- What is hashed for a key
+abbrev hashed_of : (skipped key : ℕ) → List ℕ
+hashed_of skipped key = drop skipped (big_endian 32 key)
+
+map_map : (f : List ℕ → List ℕ) (g : ℕ → List ℕ) (keys : List ℕ)
+  → map f (map g keys) ≡ map (λ (key : ℕ). f (g key)) keys
+map_map _ _ [] = refl
+map_map f g (key ∷ rest) = ap (λ (it : List (List ℕ)). f (g key) ∷ it) (map_map f g rest)
+
+pub hashes-loop-key-preserved {𝓁} : needs.hashes-loop-key-preserved-goal {𝓁}
+hashes-loop-key-preserved known =
+  let all = known.loop-key.all in
+  let rest = known.borrow-next.new in
+  let key = known.in-Some.field-0.now in
+  let one = hashed_of known.if-short.skipped in
+  let first : known.loop-key.key-iterator ≡ key ∷ rest =
+    grind only (with_elements, known.next.ensures.value, known.in-Some.is) in
+  let entry : known.to_vec.result ≡ one key =
+    grind only (with_elements, known.to_vec.ensures.value, known.index.ensures.value)
+    ∙ ap (drop known.if-short.skipped) known.to_be_bytes.ensures.value in
+  ap (λ (it : List (List ℕ)). it ++ map one rest) known.push.ensures.value
+  ∙ append_assoc all [ known.to_vec.result ] (map one rest)
+  ∙ ap (λ (it : List ℕ). all ++ (it ∷ map one rest)) entry
+  ∙ ap (λ (it : List ℕ). all ++ map one it) (sym first)
+  ∙ known.loop-key.invariant
+
+pub hashes-returns {𝓁} : needs.hashes-returns-goal {𝓁}
+hashes-returns known =
+  let keys = known.args.keys.now in
+  let one = hashed_of known.if-short.skipped in
+  let skipped : known.if-short.skipped ≡ cond known.args.short 12 0 = grind (known.if-short.branch) in
+  let left : known.loop-key.key-iterator ≡ [] =
+    grind only (with_elements, known.next.ensures.value, known.in-None.is) in
+  let all : known.loop-key.all ≡ map one keys =
+    sym (append-nil known.loop-key.all) ∙ ap (λ (it : List ℕ). known.loop-key.all ++ map one it) (sym left)
+    ∙ known.loop-key.invariant in
+  known.keccak256_each.ensures.value
+  ∙ ap (map keccak256) (grind only (with_elements, known.deref.ensures.value) ∙ all)
+  ∙ map_map keccak256 one keys
+  ∙ ap (λ (n : ℕ). map (λ (key : ℕ). keccak256 (hashed_of n key)) keys) skipped
+
+-- ---- The trie
 
 pub impl-Hashed-root-returns {𝓁} : needs.impl-Hashed-root-returns-goal {𝓁}
 impl-Hashed-root-returns known =
@@ -47,13 +93,10 @@ change-returns known _ =
   let key = known.args.key in
   let names = known.args.names.old in
   let tree = known.args.tree.old in
-  let hashed : known.keccak256-hash.result ≡ hash short key =
-    grind (with_elements, elements, known.if-short.branch, known.index.ensures.value,
-      known.to_be_bytes-bytes.ensures.value, known.keccak256-hash.ensures.value) in
   let number : known.read-number.result ≡ number_of short key =
-    grind (elements, lengths, known.read-number.ensures.value, known.keccak256-hash.range-length, hashed) in
+    grind (elements, lengths, known.read-number.ensures.value, known.ranges.hash-length, known.requires.hash) in
   let at : known.key_of-path.result ≡ path short key =
-    known.key_of-path.ensures.value ∙ ap Rattle.trie.specs.nibbles hashed in
+    known.key_of-path.ensures.value ∙ ap Rattle.trie.specs.nibbles known.requires.hash in
   let name : names (number_of short key) ≡ seen known.get.result =
     ap names (sym number) ∙ sym known.get.ensures.value in
   let known_or_not :

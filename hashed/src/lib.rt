@@ -4,11 +4,13 @@
 
 mod tests;
 
-use keccak::keccak256;
+use keccak::keccak256_each;
 use std::marker::Model;
 use tables::Table;
 use trie::{Kept, key_of};
 use word::U256;
+
+ghost { from std.List use map };
 
 /// Values under keys, in the trie that has them under the hashes of the keys. No proof can rule out that two keys
 /// have the same hash, so it remembers the key behind each hash, and `set` refuses a second one.
@@ -26,17 +28,29 @@ impl Model for Hashed {
     ghost Hashed = { λ short tree names. record { short = short; held = specs.holds short names tree } };
 }
 
-/// What `Hashed::set` does to its parts
-fn change(short: bool, tree: &mut Kept, names: &mut Table<U256>, key: U256, value: Option<Vec<u8>>) -> bool
+/// The hashes of these keys, all worked out together
+pub fn hashes(short: bool, keys: &[U256]) -> Vec<[u8; 32]>
+    ensures { result ≡ map (specs.hash short) keys.now }
+{
+    let skipped = if short { 12 } else { 0 };
+    let mut all = Vec::with_capacity(keys.len());
+    for key in keys {
+        all.push(key.to_be_bytes()[skipped..].to_vec());
+    }
+    keccak256_each(&all)
+}
+
+/// What `Hashed::set_at` does to its parts
+fn change(
+    short: bool, tree: &mut Kept, names: &mut Table<U256>, key: U256, hash: &[u8; 32], value: Option<Vec<u8>>,
+) -> bool
+    requires hash { hash.now ≡ specs.hash short key }
     requires named { specs.Named short names.old tree.old }
     requires apart { specs.Apart tree.old }
     ensures { result ≡ true → specs.Changes key value short names.old tree.old names.new tree.new }
     ensures { result ≡ false → (names.new ≡ names.old) × (tree.new ≡ tree.old) }
 {
-    let bytes = key.to_be_bytes();
-    let skipped = if short { 12 } else { 0 };
-    let hash = keccak256(&bytes[skipped..]);
-    let number = U256::read(&hash, 0);
+    let number = U256::read(hash, 0);
     let is_known = match names.get(number) {
         Some(name) => {
             if !name.is(&key) {
@@ -46,7 +60,7 @@ fn change(short: bool, tree: &mut Kept, names: &mut Table<U256>, key: U256, valu
         }
         None => false,
     };
-    let path = key_of(&hash);
+    let path = key_of(hash);
     match value {
         Some(value) => {
             if !is_known {
@@ -76,7 +90,16 @@ impl Hashed {
         ensures { result ≡ true → specs.Sets key value self.old self.new }
         ensures { result ≡ false → self.new ≡ self.old }
     {
-        change(self.short, &mut self.tree, &mut self.names, key, value)
+        self.set_at(key, &hashes(self.short, &[key])[0], value)
+    }
+
+    /// The same, for a key whose hash is known
+    pub fn set_at(&mut self, key: U256, hash: &[u8; 32], value: Option<Vec<u8>>) -> bool
+        requires { hash.now ≡ specs.hash self.old.short key }
+        ensures { result ≡ true → specs.Sets key value self.old self.new }
+        ensures { result ≡ false → self.new ≡ self.old }
+    {
+        change(self.short, &mut self.tree, &mut self.names, key, hash, value)
     }
 
     /// The root of the trie. It hashes only what has changed since the last time.

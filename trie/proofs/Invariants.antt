@@ -7,13 +7,15 @@ from Rattle.trie.crate.given use
     kept-impl-Tree-encode-given, kept-impl-Tree-gather-given, kept-impl-Tree-is_empty-given,
     kept-impl-Tree-put-given, kept-same-given, kept-without-given,
     nodes-ended-given, nodes-node-given, nodes-ordered_root-given, nodes-prefix-given, nodes-root-given,
-    nodes-under-given, paths-compact-given, paths-nibbles-given, paths-shared-given
+    nodes-under-given, paths-compact-given, paths-nibbles-given, paths-shared-given,
+    rows-impl-Row-done-given, rows-put_all-given
+from Rattle.rlp.specs use string
 from Rattle.trie.specs use
-    Entry, Tree, child, compact, each, ended, gathered, indexed, least, longest, nibbles, node, pairs, same, shared,
-    under, without
+    Entry, Tree, child, compact, ended, gathered, indexed, joined, least, listed, longest, nibbles, node, pairs, placed,
+    same, shared, under, waiting, without
 from Rattle.trie.specs.Lemmas.Kept use Leveled, cut, filled
 from native.List use drop, length, take
-from std.List use List, [], ◌++◌
+from std.List use List, [], map, ◌++◌
 from std.Path use ◌≡◌
 
 abbrev pub paths-nibbles {𝓁} : paths-nibbles-given {𝓁, _}
@@ -62,10 +64,24 @@ nodes-node-size _ _ fuel = fuel
 abbrev pub nodes-node {𝓁} : nodes-node-given {𝓁, _}
 nodes-node = record {
   loop-nibble = λ now.
-    (now.inside
-      ≡ each (λ (k : ℕ). child (node (now.fuel - 1) (under now.level k now.entries.now) (suc now.level))) now.nibble)
+    (now.row
+      ≡ listed (λ (k : ℕ). child (node (now.fuel - 1) (under now.level k now.entries.now) (suc now.level))) now.nibble)
     × (now.nibble ≤ 16);
   loop-nibble-measure = λ now. 16 - now.nibble;
+}
+
+-- ---- The children of a branch
+
+abbrev pub rows-impl-Row-done {𝓁} : rows-impl-Row-done-given {𝓁, _}
+rows-impl-Row-done = record {
+  loop-child = λ now.
+    (now.all ++ placed now.child-iterator (map string (drop now.at now.hashes)) ≡ now.args.self)
+    × (now.at + waiting now.child-iterator ≡ length now.hashes);
+}
+
+abbrev pub rows-put_all {𝓁} : rows-put_all-given {𝓁, _}
+rows-put_all = record {
+  loop-child = λ now. now.out.old ++ joined now.child-iterator ≡ now.args.out.old ++ joined now.children.now;
 }
 
 abbrev pub nodes-root {𝓁} : nodes-root-given {𝓁, _}
@@ -142,18 +158,24 @@ kept-impl-Tree-encode = record {
     × ((now.fields_of-self.entries ≡ now.fields_of-self-initial.entries)
     × ((now.fields_of-self.known ≡ now.fields_of-self-initial.known)
     × ((now.fields_of-self.parts ≡ now.fields_of-self-initial.parts)
-    × (now.inside
-      ≡ each
+    × (now.row
+      ≡ listed
           (λ (k : ℕ).
             child
               (node (64 - suc now.fields_of-self.level)
                 (under now.fields_of-self.level k (gathered now.fields_of-self.parts)) (suc now.fields_of-self.level)))
           now.nibble)))));
   loop-nibble-measure = λ now. 16 - now.nibble;
+  loop-place = λ now.
+    (now.place ≤ 16) × ((now.fields_of-self.level ≡ now.fields_of-self-initial.level)
+    × ((now.fields_of-self.entries ≡ now.fields_of-self-initial.entries)
+    × ((now.fields_of-self.known ≡ now.fields_of-self-initial.known)
+    × (now.fields_of-self.parts ≡ now.fields_of-self-initial.parts))));
+  loop-place-measure = λ now. 16 - now.place;
 }
 
-abbrev pub kept-impl-Tree-put_into-size : MutValue Tree → MutValue (List ℕ) → ℕ
-kept-impl-Tree-put_into-size self _ = suc (2 * (64 - self.old.level))
+abbrev pub kept-impl-Tree-join-size : MutValue Tree → MutValue (List (List ℕ)) → ℕ
+kept-impl-Tree-join-size self _ = suc (2 * (64 - self.old.level))
 
 abbrev pub kept-Tree-impl-Drop-drop-size : Tree → ℕ
 kept-Tree-impl-Drop-drop-size it = 64 - it.level

@@ -2,9 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ
+from Rattle.hashed.specs use hash
 from Rattle.tables.specs use Finds, has, has_place, is_held
 from Rattle.world.crate.given use
-    tries-copies-given, tries-copies_of_slots-given, tries-mark-given, tries-outdated-given,
+    tries-copies-given, tries-copies_of_slots-given, tries-keys_of-given, tries-mark-given, tries-outdated-given,
     tries-outdated_slots-given, tries-set_accounts-given, tries-set_slots-given, tries-with_rows-given,
     access-impl-Access-entry-given, access-impl-Access-list-given, access-impl-Access-seen-given,
     access-impl-Access-seen_slots-given, world-impl-World-delete_destroyed-given,
@@ -18,11 +19,12 @@ from Rattle.world.specs.Grafts use in_first
 from Rattle.world.specs.Lemmas.Tries use
     Copied, CopiedSlots, Joins, JoinsSlots, OtherAccounts, Others, Settled, SettledSlots
 from Rattle.world.specs.Traces use see_each, see_each_slot
-from Rattle.world.specs.Tries use Long
+from Rattle.world.specs.Tries use Long, keys_of
 from native.Bool use eqb
+from native.List use drop
 from std.Bool use false, true, ◌&&◌, ◌||◌
 from std.Logic use ◌⊎◌
-from std.List use List, ◌++◌
+from std.List use List, map, ◌++◌
 from std.Option use none, some
 from std.Path use ◌≡◌
 
@@ -83,6 +85,11 @@ world-impl-World-delete_destroyed = record {
 }
 
 -- The slots that aren't in the rest of the list are up to date, and only accounts in the list changed.
+abbrev pub tries-keys_of {𝓁} : tries-keys_of-given {𝓁, _}
+tries-keys_of = record {
+  loop-place = λ now. now.keys ++ keys_of now.place-iterator ≡ keys_of now.places.now;
+}
+
 abbrev pub tries-set_slots {𝓁} : tries-set_slots-given {𝓁, _}
 tries-set_slots = record {
   loop-place = λ now.
@@ -91,7 +98,8 @@ tries-set_slots = record {
     × ((address : ℕ) → ((key : ℕ) → has_place address key now.args.places.now ≡ false)
         → now.storage.old address ≡ now.args.storage.old address)
     × ((address key : ℕ) → has_place address key now.place-iterator ≡ true
-        → has_place address key now.args.places.now ≡ true);
+        → has_place address key now.args.places.now ≡ true)
+    × (drop now.at now.hashes ≡ map (hash false) (keys_of now.place-iterator));
 }
 
 abbrev pub tries-set_accounts {𝓁} : tries-set_accounts-given {𝓁, _}
@@ -99,7 +107,8 @@ tries-set_accounts = record {
   loop-address = λ now.
     (now.tries.old.short ≡ now.args.tries.old.short)
     × (now.storage.old ≡ now.args.storage.old)
-    × OtherAccounts now.args.storage.old (now.accounts.now.now 0) now.tries.old.held now.address-iterator;
+    × OtherAccounts now.args.storage.old (now.accounts.now.now 0) now.tries.old.held now.address-iterator
+    × (drop now.at now.hashes ≡ map (hash true) now.address-iterator);
 }
 
 -- What was marked still is, and each place is marked or still to come.
