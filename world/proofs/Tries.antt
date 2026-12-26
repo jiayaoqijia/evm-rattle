@@ -1,23 +1,25 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Tries ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌
 from Rattle.core.specs.Lemmas.Auto use with_elements
-from Rattle.hashed.specs use Leaves
-from Rattle.tables.specs use has, has_place, is_held, nothing
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.hashed.specs use Leaves, Sets, hash
+from Rattle.hashed.specs.Lemmas use next_of
+from Rattle.tables.specs use has, has_place, update
 use Rattle.world.crate.needs as needs
-from Rattle.world.specs use Account, is_empty, or_empty
+from Rattle.world.specs use is_empty, or_empty
 from Rattle.world.specs.Lemmas.Tries use
-    Joins, JoinsSlots, OtherAccounts, Settled, SettledSlots, joins_one, joins_slot, one_account, settled_left,
-    settled_right, slots_left, slots_right
-from Rattle.world.specs.Tries use AccountIs, StorageRoot, account_bytes
+    Joins, JoinsSlots, OtherAccounts, Others, Settled, SettledSlots, Taken, again, again_other, blank, joins_one,
+    joins_slot, one_account, one_slot, place_here, settled_left, settled_right, slots_left, slots_right, taken_short
+from Rattle.world.specs.Tries use AccountIs, Long, StorageRoot, account_bytes, keys_of, slot_bytes
 from native.Bool use eqb
-from native.List use elements, lengths
-from std.Bool use false, true, ◌||◌
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Logic use inl, inr
-from std.Option use none, some
-from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use Option, none, some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub tries-account_bytes-returns {𝓁} : needs.tries-account_bytes-returns-goal {𝓁}
 tries-account_bytes-returns known = grind (append-nil, append_assoc)
@@ -29,6 +31,149 @@ has-last key last (first ∷ rest) = grind only (has-last key last rest)
 pub tries-with_rows-loop-place-preserved {𝓁} : needs.tries-with_rows-loop-place-preserved-goal {𝓁}
 tries-with_rows-loop-place-preserved known address none_here =
   grind (with_elements, has-last, none_here, known.loop-place.invariant address)
+
+-- ---- Slots
+
+pub tries-keys_of-loop-place-preserved {𝓁} : needs.tries-keys_of-loop-place-preserved-goal {𝓁}
+tries-keys_of-loop-place-preserved known =
+  let keys = known.loop-place.keys in
+  let rest = known.borrow-next.new in
+  let place = known.in-Some.field-0.now in
+  let first : known.loop-place.place-iterator ≡ place ∷ rest =
+    grind only (with_elements, known.next.ensures.value, known.in-Some.is) in
+  ap (λ (it : List ℕ). it ++ keys_of rest) known.push.ensures.value
+  ∙ append_assoc keys [ place.1 ] (keys_of rest)
+  ∙ ap (λ (it : List (ℕ × ℕ)). keys ++ keys_of it) (sym first)
+  ∙ known.loop-place.invariant
+
+pub tries-keys_of-returns {𝓁} : needs.tries-keys_of-returns-goal {𝓁}
+tries-keys_of-returns known =
+  let left : known.loop-place.place-iterator ≡ [] =
+    grind only (with_elements, known.next.ensures.value, known.in-None.is) in
+  sym (append-nil known.loop-place.keys) ∙ ap (λ (it : List (ℕ × ℕ)). known.loop-place.keys ++ keys_of it) (sym left)
+  ∙ known.loop-place.invariant
+
+later_drop : (all : List (List ℕ)) (at : ℕ) → drop (at + 1) all ≡ drop (suc at) all
+later_drop all at = ap (λ (n : ℕ). drop n all) (sum at)
+  where
+    sum : (n : ℕ) → n + 1 ≡ suc n
+    sum n = omega
+
+-- The hash that is next is that of the next key.
+hash_next : (short : Bool) (at : ℕ) (all : List (List ℕ)) {items : List ℕ} (key : ℕ) (rest : List ℕ)
+  → drop at all ≡ map (hash short) items → items ≡ key ∷ rest
+  → (get_elem? all at ≡ some (hash short key)) × (drop (suc at) all ≡ map (hash short) rest)
+hash_next short at all key rest is first = next_of at all (is ∙ ap (map (hash short)) first)
+
+pub tries-set_slots-in_bounds-value {𝓁} : needs.tries-set_slots-in_bounds-value-goal {𝓁}
+tries-set_slots-in_bounds-value known =
+  let now = known.loop-place in
+  let place = known.in-Some.field-0.now in
+  let split : now.place-iterator ≡ place ∷ known.borrow-next.new =
+    grind only (with_elements, known.next.ensures.value, known.in-Some.is) in
+  let next =
+    hash_next false now.at known.hashes-hashes.result place.1 (keys_of known.borrow-next.new) now.invariant.4
+      (ap keys_of split) in
+  subst (λ (all : List (List ℕ)). now.at < length all) (sym known.deref-2.ensures.value)
+    (at_bound known.hashes-hashes.result now.at next.0)
+
+-- The trie that was taken out of the table
+taken : (found : Option Leaves) (trie new : Leaves) → trie ≡ elim found [ some it ↦ it | none ↦ new ]
+  → new ≡ blank → Taken found trie
+taken none _ _ is is_new = inr (refl , is ∙ is_new)
+taken (some it) _ _ is _ = inl (ap some (sym is))
+
+pub tries-set_slots-set_at-requires {𝓁} : needs.tries-set_slots-set_at-requires-goal {𝓁}
+tries-set_slots-set_at-requires known =
+  let now = known.loop-place in
+  let place = known.in-Some.field-0.now in
+  let split : now.place-iterator ≡ place ∷ known.borrow-next.new =
+    grind only (with_elements, known.next.ensures.value, known.in-Some.is) in
+  let next =
+    hash_next false now.at known.hashes-hashes.result place.1 (keys_of known.borrow-next.new) now.invariant.4
+      (ap keys_of split) in
+  let found : Taken (now.storage place.0) known.unwrap_or-trie.result =
+    taken (now.storage place.0) known.unwrap_or-trie.result known.new.result
+      (known.unwrap_or-trie.ensures.chooses
+        ∙ ap (λ (it : Option Leaves). elim it [ some trie ↦ trie | none ↦ known.new.result ]) known.remove.ensures.old)
+      known.new.ensures.value in
+  let short : known.unwrap_or-trie.result.short ≡ false =
+    taken_short now.storage place.0 known.unwrap_or-trie.result now.invariant.0 found in
+  some-injective known.element-value.value (hash false place.1)
+    (sym known.element-value.is ∙ ap (λ (all : List (List ℕ)). get_elem? all now.at) known.deref-2.ensures.value
+      ∙ next.0)
+  ∙ ap (λ (it : Bool). hash it place.1) (sym short)
+
+pub tries-set_slots-overflow_add-at {𝓁} : needs.tries-set_slots-overflow_add-at-goal {𝓁}
+tries-set_slots-overflow_add-at known =
+  omega only (at_bound known.deref-2.result.now known.loop-place.at known.element-value.is, known.deref-2.range-length)
+
+pub tries-set_slots-loop-place-preserved {𝓁} : needs.tries-set_slots-loop-place-preserved-goal {𝓁}
+tries-set_slots-loop-place-preserved known =
+  let now = known.loop-place in
+  let place = known.in-Some.field-0.now in
+  let split : now.place-iterator ≡ place ∷ known.borrow-next.new =
+    grind only (with_elements, known.next.ensures.value, known.in-Some.is) in
+  let next =
+    hash_next false now.at known.hashes-hashes.result place.1 (keys_of known.borrow-next.new) now.invariant.4
+      (ap keys_of split) in
+  let found : Taken (now.storage place.0) known.unwrap_or-trie.result =
+    taken (now.storage place.0) known.unwrap_or-trie.result known.new.result
+      (known.unwrap_or-trie.ensures.chooses
+        ∙ ap (λ (it : Option Leaves). elim it [ some trie ↦ trie | none ↦ known.new.result ]) known.remove.ensures.old)
+      known.new.ensures.value in
+  let slots = known.args.slots.now.now in
+  let value : known.slot_bytes-value.result ≡ slot_bytes (slots place.0 place.1) =
+    known.slot_bytes-value.ensures.value ∙ ap slot_bytes known.get.ensures.value in
+  let sets : Sets place.1 (slot_bytes (slots place.0 place.1)) known.unwrap_or-trie.result known.borrow-set_at.new =
+    subst (λ (v : Option (List ℕ)). Sets place.1 v known.unwrap_or-trie.result known.borrow-set_at.new) value
+      (known.set_at.ensures.value known.if-not-set_at.is) in
+  let after : known.borrow-insert.new ≡ again now.storage place.0 known.borrow-set_at.new =
+    known.insert.ensures.new
+    ∙ ap (λ (it : ℕ → Option Leaves). update it place.0 (some known.borrow-set_at.new)) known.remove.ensures.new in
+  let both : Long known.borrow-insert.new × Others known.borrow-insert.new slots known.borrow-next.new =
+    subst (λ (it : ℕ → Option Leaves). Long it × Others it slots known.borrow-next.new) (sym after)
+      (one_slot now.storage slots place.0 place.1 known.borrow-next.new known.unwrap_or-trie.result
+        known.borrow-set_at.new found sets now.invariant.0
+        (subst (Others now.storage slots) split now.invariant.1)) in
+  let there : has_place place.0 place.1 known.args.places.now ≡ true =
+    now.invariant.3 place.0 place.1
+      (ap (has_place place.0 place.1) split ∙ place_here place.0 place.1 known.borrow-next.new) in
+  ( both.0 , both.1
+  , (λ address none_there.
+      let differ : address ≢ place.0 =
+        λ same.
+          absurd (grind (sym (none_there place.1)
+            ∙ ap (λ (a : ℕ). has_place a place.1 known.args.places.now) same ∙ there)) in
+      ap (λ (it : ℕ → Option Leaves). it address) after
+      ∙ again_other now.storage place.0 known.borrow-set_at.new address differ
+      ∙ now.invariant.2 address none_there)
+  , (λ address key later. now.invariant.3 address key (grind (split, later)))
+  , ap (λ (n : ℕ). drop n known.hashes-hashes.result) known.at.is
+      ∙ later_drop known.hashes-hashes.result now.at ∙ next.1)
+
+pub tries-set_accounts-in_bounds-value {𝓁} : needs.tries-set_accounts-in_bounds-value-goal {𝓁}
+tries-set_accounts-in_bounds-value known =
+  let now = known.loop-address in
+  let address = known.in-Some.field-0.now in
+  let split : now.address-iterator ≡ address ∷ known.borrow-next.new =
+    grind only (with_elements, known.next.ensures.value, known.in-Some.is) in
+  let next =
+    hash_next true now.at known.hashes-hashes.result address known.borrow-next.new now.invariant.3 split in
+  subst (λ (all : List (List ℕ)). now.at < length all) (sym known.deref.ensures.value)
+    (at_bound known.hashes-hashes.result now.at next.0)
+
+pub tries-set_accounts-set_at-requires {𝓁} : needs.tries-set_accounts-set_at-requires-goal {𝓁}
+tries-set_accounts-set_at-requires known =
+  let now = known.loop-address in
+  let address = known.in-Some.field-0.now in
+  let split : now.address-iterator ≡ address ∷ known.borrow-next.new =
+    grind only (with_elements, known.next.ensures.value, known.in-Some.is) in
+  let next =
+    hash_next true now.at known.hashes-hashes.result address known.borrow-next.new now.invariant.3 split in
+  some-injective known.element-value.value (hash true address)
+    (sym known.element-value.is ∙ ap (λ (all : List (List ℕ)). get_elem? all now.at) known.deref.ensures.value ∙ next.0)
+  ∙ ap (λ (short : Bool). hash short address) (sym (now.invariant.0 ∙ known.requires.short))
 
 pub tries-set_accounts-loop-address-preserved {𝓁} : needs.tries-set_accounts-loop-address-preserved-goal {𝓁}
 tries-set_accounts-loop-address-preserved known =
@@ -67,11 +212,15 @@ tries-set_accounts-loop-address-preserved known =
           ]
     | inr way ↦ way.storage-is ∙ before.1
     ] in
-  let sets = known.set.ensures.value known.if-not-set.is in
+  let next =
+    hash_next true known.loop-address.at known.hashes-hashes.result address known.borrow-next.new before.3 split in
+  let sets = known.set_at.ensures.value known.if-not-set_at.is in
   ( sets.0 ∙ before.0 , storage
   , one_account known.args.storage.old accounts address known.borrow-next.new known.after-match-get.value
-      known.loop-address.tries known.borrow-set.new sets it
-      (subst (OtherAccounts known.args.storage.old accounts known.loop-address.tries.held) split before.2))
+      known.loop-address.tries known.borrow-set_at.new sets it
+      (subst (OtherAccounts known.args.storage.old accounts known.loop-address.tries.held) split before.2)
+  , ap (λ (n : ℕ). drop n known.hashes-hashes.result) known.at.is
+      ∙ later_drop known.hashes-hashes.result known.loop-address.at ∙ next.1)
 
 -- ---- What is newer in the tries
 

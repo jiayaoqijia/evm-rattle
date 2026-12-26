@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.hashed.crate.given use hashes-given
+from Prim.Native.Nat use ℕ
+from native.List use drop
+from std.List use map, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub hashes {𝓁} : hashes-given {𝓁, _}
+hashes = record {
+  loop-key = λ now.
+    now.all ++ map (λ (key : ℕ). drop now.skipped (big_endian 32 key)) now.key-iterator
+    ≡ map (λ (key : ℕ). drop now.skipped (big_endian 32 key)) now.keys.now;
+}

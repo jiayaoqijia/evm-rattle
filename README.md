@@ -80,7 +80,7 @@ function, for two forks: Osaka, whose rules mainnet runs today, and Amsterdam, t
   and 100,000 random messages give the same result here and in execution-specs.
 - 🔍 **See every opcode.** A tracer or a debugger can watch the proved loop itself, and
   [one is here](tests/statetest). It speaks the format of EIP-3155, so fuzzers can drive it.
-- 🔐 **Keccak-256 included,** proved from the permutation up.
+- 🔐 **Keccak-256 included,** proved from the permutation up, also where it hashes four messages at once.
 - ⏪ **Undo without copies.** execution-specs copies the state before each call.
   Here a list of changes does the same job, and a proof says that nobody can
   tell the difference.
@@ -257,8 +257,8 @@ flowchart LR
   code -- "Rattle's compiler,<br/>proved free of<br/>undefined behaviour" --> exe
 ```
 
-Rattle's tactics close most goals by themselves. The rest took about 28,000 lines of
-lemmas, for 21,000 lines of code with its tests and 6,500 of specification. The crate `curves`,
+Rattle's tactics close most goals by themselves. The rest took about 35,000 lines of
+lemmas, for 25,000 lines of code with its tests and 7,000 of specification. The crate `curves`,
 2,200 lines, isn't counted, since only its safety is proved.
 
 To see that the proofs notice mistakes, we planted some: `GT` in place of `LT`,
@@ -289,7 +289,9 @@ balance that counts as the old one, or a block whose changes are forgotten, and 
 help with a block, such as a transaction that is taken for another one, a block that runs without the
 hashes of the blocks before, or an answer that isn't there yet but counts as a refusal, and 20 in taking
 over transactions that ran ahead, such as a storage slot that has changed since and isn't compared, a
-created account that had storage, or a refund that is lost on the way. Rattle refused each one.
+created account that had storage, or a refund that is lost on the way, and 20 in hashing four messages at
+once and in its uses, such as two lanes that get each other's bytes, a lane that isn't waited for, or a
+child with the hash of another. Rattle refused each one.
 
 Then we planted one in the code and the specification at once: a call with ether
 lends 2,301 gas instead of 2,300. Every proof passed. The comparison below found
@@ -401,7 +403,7 @@ flowchart LR
 | [`code/`](code) | A contract's code and where it may jump |
 | [`memory/`](memory) | A frame's memory and gas |
 | [`tables/`](tables) | Hash tables that a proof sees as functions, and that threads can start from without a copy. The list of changes that undoes them and says which places a block may have changed |
-| [`keccak/`](keccak) | Keccak-256 |
+| [`keccak/`](keccak) | Keccak-256, of one message, or of many at once, four at a time |
 | [`world/`](world) | Accounts, storage, logs and refunds, with checkpoints to return to |
 | [`evm/`](evm) | The stack, the opcodes, calls and creations, and the loop |
 | [`sha256/`](sha256), [`ripemd160/`](ripemd160), [`blake2/`](blake2), [`modexp/`](modexp) | What four of the precompiled contracts compute |

@@ -1,0 +1,145 @@
+//! Any number of messages, hashed four at a time
+//!
+//! A lane that is done with its message takes the next one at once, so that messages of different lengths don't
+//! wait for each other.
+
+use crate::four::{Four, absorb_four, digest_of, emptied};
+use crate::sponge::{keccak256, last_block};
+
+ghost { from native.List use get_or };
+ghost { from std.List use map };
+ghost { use Rattle.keccak.specs.Lanes as lanes };
+
+/// What a lane is doing
+#[derive(Drop)]
+struct Work {
+    /// Its message
+    who: usize,
+    /// How many blocks of that are left, with the padding. A lane with none is idle.
+    left: usize,
+    /// Whether the message is new, so that the state starts from zeros
+    fresh: bool,
+    /// The last block
+    last: [u8; 136],
+}
+
+/// Starts on message `who`, if there is one.
+fn started(messages: &[Vec<u8>], who: usize) -> Work
+    ensures same { result.who ≡ who }
+    ensures fresh { result.fresh ≡ true }
+    ensures more {
+        who < length messages.now →
+          (result.left ≡ lanes.blocks (get_or messages.now who []))
+          × (result.last ≡ lanes.last_of (get_or messages.now who []))
+    }
+    ensures idle { length messages.now ≤ who → result.left ≡ 0 }
+{
+    if who < messages.len() {
+        let message: &[u8] = &messages[who];
+        let whole = message.len() / 136;
+        Work { who, left: whole + 1, fresh: true, last: last_block(message, 136 * whole) }
+    } else {
+        Work { who, left: 0, fresh: true, last: [0; 136] }
+    }
+}
+
+/// Where a lane's next block is
+fn piece<'a>(work: &'a Work, messages: &'a [Vec<u8>]) -> (&'a [u8], usize)
+    requires {
+        0 < work.now.left →
+          (work.now.who < length messages.now)
+          × (work.now.left ≤ lanes.blocks (lanes.message_of messages.now work.now))
+    }
+    ensures fits { result.1 + 136 ≤ length result.0.now }
+    ensures more {
+        1 < work.now.left →
+          take 136 (drop result.1 result.0.now)
+          ≡ specs.block (lanes.message_of messages.now work.now)
+            (lanes.blocks (lanes.message_of messages.now work.now) - work.now.left)
+    }
+    ensures end { work.now.left ≡ 1 → take 136 (drop result.1 result.0.now) ≡ take 136 work.now.last }
+{
+    if work.left > 1 {
+        let message: &[u8] = &messages[work.who];
+        (message, 136 * (message.len() / 136 + 1 - work.left))
+    } else {
+        (&work.last, 0)
+    }
+}
+
+/// Moves lane `k` on after a block. At the end of its message, the digest goes to `out`, and the next one starts.
+fn turn(
+    work: &mut Work,
+    messages: &[Vec<u8>],
+    next: &mut usize,
+    state: &[Four; 25],
+    k: usize,
+    out: &mut Vec<[u8; 32]>,
+)
+    requires lane { k < 4 }
+    requires inside { next.old ≤ length messages.now }
+    requires room { length out.old ≡ length messages.now }
+    requires idle { work.old.left ≡ 0 → length messages.now ≤ next.old }
+    requires busy {
+        0 < work.old.left →
+          (work.old.who < length messages.now)
+          × (work.old.left ≤ lanes.blocks (lanes.message_of messages.now work.old))
+          × (work.old.last ≡ lanes.last_of (lanes.message_of messages.now work.old))
+    }
+    requires stepped { lanes.Stepped messages.now work.old (specs.one_of k state.now) }
+    ensures lane { lanes.Lane messages.now next.new work.new (specs.one_of k state.now) }
+    ensures next { (next.old ≤ next.new) × (next.new ≤ length messages.now) }
+    ensures room { length out.new ≡ length messages.now }
+    ensures keeps { (j : ℕ) → lanes.Right messages.now out.old j → lanes.Right messages.now out.new j }
+    ensures its {
+        (j : ℕ) → lanes.Has work.old j → lanes.Right messages.now out.new j ⊎ lanes.Has work.new j
+    }
+    ensures takes { (j : ℕ) → next.old ≤ j → j < next.new → lanes.Has work.new j }
+    ensures less {
+        work.new.left + lanes.to_come (drop next.new messages.now) + min work.old.left 1
+        ≡ work.old.left + lanes.to_come (drop next.old messages.now)
+    }
+{
+    if work.left > 1 {
+        work.left -= 1;
+        work.fresh = false;
+    } else if work.left == 1 {
+        out[work.who] = digest_of(state, k);
+        *work = started(messages, *next);
+        if *next < messages.len() {
+            *next += 1;
+        }
+    }
+}
+
+/// The Keccak-256 digest of each message
+///
+/// Four at once take about twice as long as one, so a single message goes the usual way.
+pub fn keccak256_each(messages: &[Vec<u8>]) -> Vec<[u8; 32]>
+    ensures { result ≡ map specs.keccak256 messages.now }
+{
+    let count = messages.len();
+    if count == 1 {
+        return vec![keccak256(&messages[0])];
+    }
+    let mut out = vec![[0; 32]; count];
+    let mut w0 = started(messages, 0);
+    let mut w1 = started(messages, 1);
+    let mut w2 = started(messages, 2);
+    let mut w3 = started(messages, 3);
+    let mut next = if count < 4 { count } else { 4 };
+    let mut state = [Four::of([0; 4]); 25];
+    while w0.left > 0 || w1.left > 0 || w2.left > 0 || w3.left > 0 {
+        let (b0, p0) = piece(&w0, messages);
+        let (b1, p1) = piece(&w1, messages);
+        let (b2, p2) = piece(&w2, messages);
+        let (b3, p3) = piece(&w3, messages);
+        let start = emptied(state, [w0.fresh, w1.fresh, w2.fresh, w3.fresh]);
+        state = absorb_four(start, b0, p0, b1, p1, b2, p2, b3, p3);
+        turn(&mut w0, messages, &mut next, &state, 0, &mut out);
+        turn(&mut w1, messages, &mut next, &state, 1, &mut out);
+        turn(&mut w2, messages, &mut next, &state, 2, &mut out);
+        turn(&mut w3, messages, &mut next, &state, 3, &mut out);
+    }
+    out
+}

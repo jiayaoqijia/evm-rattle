@@ -1,0 +1,349 @@
+-- Blocks go into four states at once
+from RattleGenerated.Prelude use ThisTarget
+mod Blocks ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from RattleGenerated.Prelude use inl, inr, ◌⊎◌
+from Rattle.keccak.crate.needs use
+    four-absorb_four-returns-clause-lane0-goal, four-absorb_four-returns-clause-lane1-goal,
+    four-absorb_four-returns-clause-lane2-goal, four-absorb_four-returns-clause-lane3-goal,
+    four-digest_of-returns-goal, four-emptied-returns-clause-empties-goal, four-emptied-returns-clause-keeps-goal
+from Rattle.keccak.crate.proofs.Lists use read, twenty_five
+from Rattle.keccak.crate.proofs.Sponge use four_lanes, mixed as taken_in
+from Rattle.keccak.specs use keccak_f, of_bytes, one_of, xor
+from native.List use drop, get_elem?, get_or, replicate, take
+from std.Bool use Bool, false, true, false≢true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- What holds for each of the four numbers
+each_of_four : {P : ℕ → Type 0} → P 0 → P 1 → P 2 → P 3 → (k : ℕ) → k < 4 → P k
+each_of_four p0 _ _ _ zero _ = p0
+each_of_four _ p1 _ _ (suc zero) _ = p1
+each_of_four _ _ p2 _ (suc (suc zero)) _ = p2
+each_of_four _ _ _ p3 (suc (suc (suc zero))) _ = p3
+each_of_four _ _ _ _ (suc (suc (suc (suc _)))) below = absurd (omega only below)
+
+lane_at : (state : List (ℕ → ℕ)) (k i : ℕ) {f : ℕ → ℕ} → get_elem? state i ≡ some f
+    → get_elem? (one_of k state) i ≡ some (f k)
+lane_at [] k i is = absurd cc
+lane_at (y ∷ rest) k zero is = cc
+lane_at (y ∷ rest) k (suc i) is = lane_at rest k i is
+
+-- What the code puts in the mask for a mark
+abbrev Masks : Bool → ℕ → Type 0
+Masks mark value = (mark ≡ true → value ≡ 0) × (mark ≡ false → value ≡ 2 ^ 64 - 1)
+
+
+-- The mask's lane says what the mark says.
+chosen : (fresh : List Bool) (i : ℕ) {mark : Bool} {value lane : ℕ} → get_elem? fresh i ≡ some mark
+    → ((mark ≡ true) × (value ≡ 0)) ⊎ ((mark ≡ false) × (value ≡ 2 ^ 64 - 1)) → lane ≡ value
+    → Masks (get_or fresh i false) lane
+chosen fresh i is way there =
+    let same = read {d = false} fresh i is in
+    elim way [
+      inl (on, none) ↦ (λ _. there ∙ none, λ off. absurd (false≢true (sym off ∙ same ∙ on)))
+    | inr (off, ones) ↦ (λ on. absurd (false≢true (sym off ∙ sym same ∙ on)), λ _. there ∙ ones)
+    ]
+
+pub four-emptied-returns-clause-empties {𝓁} : four-emptied-returns-clause-empties-goal {𝓁}
+unfolding replicate
+four-emptied-returns-clause-empties known k below on =
+    let mark : (k : ℕ) → k < 4 → Masks (get_or known.args.fresh k false) (known.of-mask.result k) =
+      λ k below.
+        let lanes = known.of-mask.ensures.value in
+        each_of_four {P = λ k. Masks (get_or known.args.fresh k false) (known.of-mask.result k)}
+          (chosen known.args.fresh 0 known.element-fresh.is
+            (elim known.if-fresh.branch [
+              inl way ↦ inl (way.if-fresh.is, way.value-is)
+            | inr way ↦ inr (way.if-fresh.is, way.value-is)
+            ])
+            (λ i. lanes i 0))
+          (chosen known.args.fresh 1 known.element-fresh-2.is
+            (elim known.if-fresh-2.branch [
+              inl way ↦ inl (way.if-fresh-2.is, way.value-is)
+            | inr way ↦ inr (way.if-fresh-2.is, way.value-is)
+            ])
+            (λ i. lanes i 1))
+          (chosen known.args.fresh 2 known.element-fresh-3.is
+            (elim known.if-fresh-3.branch [
+              inl way ↦ inl (way.if-fresh-3.is, way.value-is)
+            | inr way ↦ inr (way.if-fresh-3.is, way.value-is)
+            ])
+            (λ i. lanes i 2))
+          (chosen known.args.fresh 3 known.element-fresh-4.is
+            (elim known.if-fresh-4.branch [
+              inl way ↦ inl (way.if-fresh-4.is, way.value-is)
+            | inr way ↦ inr (way.if-fresh-4.is, way.value-is)
+            ])
+            (λ i. lanes i 3))
+          k below in
+    let none = (mark k below).0 on in
+    λ i.
+      [ known.masked.ensures.empties k none i, known.masked-2.ensures.empties k none i,
+        known.masked-3.ensures.empties k none i, known.masked-4.ensures.empties k none i,
+        known.masked-5.ensures.empties k none i, known.masked-6.ensures.empties k none i,
+        known.masked-7.ensures.empties k none i, known.masked-8.ensures.empties k none i,
+        known.masked-9.ensures.empties k none i, known.masked-10.ensures.empties k none i,
+        known.masked-11.ensures.empties k none i, known.masked-12.ensures.empties k none i,
+        known.masked-13.ensures.empties k none i, known.masked-14.ensures.empties k none i,
+        known.masked-15.ensures.empties k none i, known.masked-16.ensures.empties k none i,
+        known.masked-17.ensures.empties k none i, known.masked-18.ensures.empties k none i,
+        known.masked-19.ensures.empties k none i, known.masked-20.ensures.empties k none i,
+        known.masked-21.ensures.empties k none i, known.masked-22.ensures.empties k none i,
+        known.masked-23.ensures.empties k none i, known.masked-24.ensures.empties k none i,
+        known.masked-25.ensures.empties k none i ]
+
+pub four-emptied-returns-clause-keeps {𝓁} : four-emptied-returns-clause-keeps-goal {𝓁}
+four-emptied-returns-clause-keeps known k below off =
+    let all = twenty_five known.args.state known.ranges.state-length
+      known.element-state.is known.element-state-2.is known.element-state-3.is known.element-state-4.is
+      known.element-state-5.is known.element-state-6.is known.element-state-7.is known.element-state-8.is
+      known.element-state-9.is known.element-state-10.is known.element-state-11.is known.element-state-12.is
+      known.element-state-13.is known.element-state-14.is known.element-state-15.is known.element-state-16.is
+      known.element-state-17.is known.element-state-18.is known.element-state-19.is known.element-state-20.is
+      known.element-state-21.is known.element-state-22.is known.element-state-23.is known.element-state-24.is
+      known.element-state-25.is in
+    let mark : (k : ℕ) → k < 4 → Masks (get_or known.args.fresh k false) (known.of-mask.result k) =
+      λ k below.
+        let lanes = known.of-mask.ensures.value in
+        each_of_four {P = λ k. Masks (get_or known.args.fresh k false) (known.of-mask.result k)}
+          (chosen known.args.fresh 0 known.element-fresh.is
+            (elim known.if-fresh.branch [
+              inl way ↦ inl (way.if-fresh.is, way.value-is)
+            | inr way ↦ inr (way.if-fresh.is, way.value-is)
+            ])
+            (λ i. lanes i 0))
+          (chosen known.args.fresh 1 known.element-fresh-2.is
+            (elim known.if-fresh-2.branch [
+              inl way ↦ inl (way.if-fresh-2.is, way.value-is)
+            | inr way ↦ inr (way.if-fresh-2.is, way.value-is)
+            ])
+            (λ i. lanes i 1))
+          (chosen known.args.fresh 2 known.element-fresh-3.is
+            (elim known.if-fresh-3.branch [
+              inl way ↦ inl (way.if-fresh-3.is, way.value-is)
+            | inr way ↦ inr (way.if-fresh-3.is, way.value-is)
+            ])
+            (λ i. lanes i 2))
+          (chosen known.args.fresh 3 known.element-fresh-4.is
+            (elim known.if-fresh-4.branch [
+              inl way ↦ inl (way.if-fresh-4.is, way.value-is)
+            | inr way ↦ inr (way.if-fresh-4.is, way.value-is)
+            ])
+            (λ i. lanes i 3))
+          k below in
+    let ones = (mark k below).1 off in
+    (λ i.
+      [ known.masked.ensures.keeps k ones i, known.masked-2.ensures.keeps k ones i,
+        known.masked-3.ensures.keeps k ones i, known.masked-4.ensures.keeps k ones i,
+        known.masked-5.ensures.keeps k ones i, known.masked-6.ensures.keeps k ones i,
+        known.masked-7.ensures.keeps k ones i, known.masked-8.ensures.keeps k ones i,
+        known.masked-9.ensures.keeps k ones i, known.masked-10.ensures.keeps k ones i,
+        known.masked-11.ensures.keeps k ones i, known.masked-12.ensures.keeps k ones i,
+        known.masked-13.ensures.keeps k ones i, known.masked-14.ensures.keeps k ones i,
+        known.masked-15.ensures.keeps k ones i, known.masked-16.ensures.keeps k ones i,
+        known.masked-17.ensures.keeps k ones i, known.masked-18.ensures.keeps k ones i,
+        known.masked-19.ensures.keeps k ones i, known.masked-20.ensures.keeps k ones i,
+        known.masked-21.ensures.keeps k ones i, known.masked-22.ensures.keeps k ones i,
+        known.masked-23.ensures.keeps k ones i, known.masked-24.ensures.keeps k ones i,
+        known.masked-25.ensures.keeps k ones i ])
+    ∙ ap (one_of k) (sym all)
+
+-- A lane with a word of the block added
+summed : {out a b words : ℕ → ℕ} → out ≡ (λ k. bit_xor (a k) (b k)) → b ≡ words
+    → (k : ℕ) → out k ≡ bit_xor (a k) (words k)
+summed {a} is there k = ap (λ (it : ℕ → ℕ). it k) (is ∙ λ i k. bit_xor (a k) (there i k))
+
+pub four-absorb_four-returns-clause-lane0 {𝓁} : four-absorb_four-returns-clause-lane0-goal {𝓁}
+four-absorb_four-returns-clause-lane0 known =
+    let bytes = known.args.b0.now in
+    let at = known.args.p0 in
+    let all = twenty_five known.args.state known.ranges.state-length
+      known.element-state.is known.element-state-2.is known.element-state-3.is known.element-state-4.is
+      known.element-state-5.is known.element-state-6.is known.element-state-7.is known.element-state-8.is
+      known.element-state-9.is known.element-state-10.is known.element-state-11.is known.element-state-12.is
+      known.element-state-13.is known.element-state-14.is known.element-state-15.is known.element-state-16.is
+      known.element-state-17.is known.element-state-18.is known.element-state-19.is known.element-state-20.is
+      known.element-state-21.is known.element-state-22.is known.element-state-23.is known.element-state-24.is
+      known.element-state-25.is in
+    known.permute_four.ensures.value 0 omega
+    ∙ ap keccak_f
+      ((λ i.
+        [ summed known.xor.ensures.value known.of.ensures.value 0 i,
+          summed known.xor-2.ensures.value known.of-2.ensures.value 0 i,
+          summed known.xor-3.ensures.value known.of-3.ensures.value 0 i,
+          summed known.xor-4.ensures.value known.of-4.ensures.value 0 i,
+          summed known.xor-5.ensures.value known.of-5.ensures.value 0 i,
+          summed known.xor-6.ensures.value known.of-6.ensures.value 0 i,
+          summed known.xor-7.ensures.value known.of-7.ensures.value 0 i,
+          summed known.xor-8.ensures.value known.of-8.ensures.value 0 i,
+          summed known.xor-9.ensures.value known.of-9.ensures.value 0 i,
+          summed known.xor-10.ensures.value known.of-10.ensures.value 0 i,
+          summed known.xor-11.ensures.value known.of-11.ensures.value 0 i,
+          summed known.xor-12.ensures.value known.of-12.ensures.value 0 i,
+          summed known.xor-13.ensures.value known.of-13.ensures.value 0 i,
+          summed known.xor-14.ensures.value known.of-14.ensures.value 0 i,
+          summed known.xor-15.ensures.value known.of-15.ensures.value 0 i,
+          summed known.xor-16.ensures.value known.of-16.ensures.value 0 i,
+          summed known.xor-17.ensures.value known.of-17.ensures.value 0 i, known.element-state-18.value 0,
+          known.element-state-19.value 0, known.element-state-20.value 0, known.element-state-21.value 0,
+          known.element-state-22.value 0, known.element-state-23.value 0, known.element-state-24.value 0,
+          known.element-state-25.value 0 ])
+      ∙ taken_in bytes at known.requires.fits0
+        known.lane.ensures.value known.lane-5.ensures.value known.lane-9.ensures.value
+        known.lane-13.ensures.value known.lane-17.ensures.value known.lane-21.ensures.value
+        known.lane-25.ensures.value known.lane-29.ensures.value known.lane-33.ensures.value
+        known.lane-37.ensures.value known.lane-41.ensures.value known.lane-45.ensures.value
+        known.lane-49.ensures.value known.lane-53.ensures.value known.lane-57.ensures.value
+        known.lane-61.ensures.value known.lane-65.ensures.value
+      ∙ ap (λ it. xor (one_of 0 it) (of_bytes (take 136 (drop at bytes) ++ replicate 64 0))) (sym all))
+
+pub four-absorb_four-returns-clause-lane1 {𝓁} : four-absorb_four-returns-clause-lane1-goal {𝓁}
+four-absorb_four-returns-clause-lane1 known =
+    let bytes = known.args.b1.now in
+    let at = known.args.p1 in
+    let all = twenty_five known.args.state known.ranges.state-length
+      known.element-state.is known.element-state-2.is known.element-state-3.is known.element-state-4.is
+      known.element-state-5.is known.element-state-6.is known.element-state-7.is known.element-state-8.is
+      known.element-state-9.is known.element-state-10.is known.element-state-11.is known.element-state-12.is
+      known.element-state-13.is known.element-state-14.is known.element-state-15.is known.element-state-16.is
+      known.element-state-17.is known.element-state-18.is known.element-state-19.is known.element-state-20.is
+      known.element-state-21.is known.element-state-22.is known.element-state-23.is known.element-state-24.is
+      known.element-state-25.is in
+    known.permute_four.ensures.value 1 omega
+    ∙ ap keccak_f
+      ((λ i.
+        [ summed known.xor.ensures.value known.of.ensures.value 1 i,
+          summed known.xor-2.ensures.value known.of-2.ensures.value 1 i,
+          summed known.xor-3.ensures.value known.of-3.ensures.value 1 i,
+          summed known.xor-4.ensures.value known.of-4.ensures.value 1 i,
+          summed known.xor-5.ensures.value known.of-5.ensures.value 1 i,
+          summed known.xor-6.ensures.value known.of-6.ensures.value 1 i,
+          summed known.xor-7.ensures.value known.of-7.ensures.value 1 i,
+          summed known.xor-8.ensures.value known.of-8.ensures.value 1 i,
+          summed known.xor-9.ensures.value known.of-9.ensures.value 1 i,
+          summed known.xor-10.ensures.value known.of-10.ensures.value 1 i,
+          summed known.xor-11.ensures.value known.of-11.ensures.value 1 i,
+          summed known.xor-12.ensures.value known.of-12.ensures.value 1 i,
+          summed known.xor-13.ensures.value known.of-13.ensures.value 1 i,
+          summed known.xor-14.ensures.value known.of-14.ensures.value 1 i,
+          summed known.xor-15.ensures.value known.of-15.ensures.value 1 i,
+          summed known.xor-16.ensures.value known.of-16.ensures.value 1 i,
+          summed known.xor-17.ensures.value known.of-17.ensures.value 1 i, known.element-state-18.value 1,
+          known.element-state-19.value 1, known.element-state-20.value 1, known.element-state-21.value 1,
+          known.element-state-22.value 1, known.element-state-23.value 1, known.element-state-24.value 1,
+          known.element-state-25.value 1 ])
+      ∙ taken_in bytes at known.requires.fits1
+        known.lane-2.ensures.value known.lane-6.ensures.value known.lane-10.ensures.value
+        known.lane-14.ensures.value known.lane-18.ensures.value known.lane-22.ensures.value
+        known.lane-26.ensures.value known.lane-30.ensures.value known.lane-34.ensures.value
+        known.lane-38.ensures.value known.lane-42.ensures.value known.lane-46.ensures.value
+        known.lane-50.ensures.value known.lane-54.ensures.value known.lane-58.ensures.value
+        known.lane-62.ensures.value known.lane-66.ensures.value
+      ∙ ap (λ it. xor (one_of 1 it) (of_bytes (take 136 (drop at bytes) ++ replicate 64 0))) (sym all))
+
+pub four-absorb_four-returns-clause-lane2 {𝓁} : four-absorb_four-returns-clause-lane2-goal {𝓁}
+four-absorb_four-returns-clause-lane2 known =
+    let bytes = known.args.b2.now in
+    let at = known.args.p2 in
+    let all = twenty_five known.args.state known.ranges.state-length
+      known.element-state.is known.element-state-2.is known.element-state-3.is known.element-state-4.is
+      known.element-state-5.is known.element-state-6.is known.element-state-7.is known.element-state-8.is
+      known.element-state-9.is known.element-state-10.is known.element-state-11.is known.element-state-12.is
+      known.element-state-13.is known.element-state-14.is known.element-state-15.is known.element-state-16.is
+      known.element-state-17.is known.element-state-18.is known.element-state-19.is known.element-state-20.is
+      known.element-state-21.is known.element-state-22.is known.element-state-23.is known.element-state-24.is
+      known.element-state-25.is in
+    known.permute_four.ensures.value 2 omega
+    ∙ ap keccak_f
+      ((λ i.
+        [ summed known.xor.ensures.value known.of.ensures.value 2 i,
+          summed known.xor-2.ensures.value known.of-2.ensures.value 2 i,
+          summed known.xor-3.ensures.value known.of-3.ensures.value 2 i,
+          summed known.xor-4.ensures.value known.of-4.ensures.value 2 i,
+          summed known.xor-5.ensures.value known.of-5.ensures.value 2 i,
+          summed known.xor-6.ensures.value known.of-6.ensures.value 2 i,
+          summed known.xor-7.ensures.value known.of-7.ensures.value 2 i,
+          summed known.xor-8.ensures.value known.of-8.ensures.value 2 i,
+          summed known.xor-9.ensures.value known.of-9.ensures.value 2 i,
+          summed known.xor-10.ensures.value known.of-10.ensures.value 2 i,
+          summed known.xor-11.ensures.value known.of-11.ensures.value 2 i,
+          summed known.xor-12.ensures.value known.of-12.ensures.value 2 i,
+          summed known.xor-13.ensures.value known.of-13.ensures.value 2 i,
+          summed known.xor-14.ensures.value known.of-14.ensures.value 2 i,
+          summed known.xor-15.ensures.value known.of-15.ensures.value 2 i,
+          summed known.xor-16.ensures.value known.of-16.ensures.value 2 i,
+          summed known.xor-17.ensures.value known.of-17.ensures.value 2 i, known.element-state-18.value 2,
+          known.element-state-19.value 2, known.element-state-20.value 2, known.element-state-21.value 2,
+          known.element-state-22.value 2, known.element-state-23.value 2, known.element-state-24.value 2,
+          known.element-state-25.value 2 ])
+      ∙ taken_in bytes at known.requires.fits2
+        known.lane-3.ensures.value known.lane-7.ensures.value known.lane-11.ensures.value
+        known.lane-15.ensures.value known.lane-19.ensures.value known.lane-23.ensures.value
+        known.lane-27.ensures.value known.lane-31.ensures.value known.lane-35.ensures.value
+        known.lane-39.ensures.value known.lane-43.ensures.value known.lane-47.ensures.value
+        known.lane-51.ensures.value known.lane-55.ensures.value known.lane-59.ensures.value
+        known.lane-63.ensures.value known.lane-67.ensures.value
+      ∙ ap (λ it. xor (one_of 2 it) (of_bytes (take 136 (drop at bytes) ++ replicate 64 0))) (sym all))
+
+pub four-absorb_four-returns-clause-lane3 {𝓁} : four-absorb_four-returns-clause-lane3-goal {𝓁}
+four-absorb_four-returns-clause-lane3 known =
+    let bytes = known.args.b3.now in
+    let at = known.args.p3 in
+    let all = twenty_five known.args.state known.ranges.state-length
+      known.element-state.is known.element-state-2.is known.element-state-3.is known.element-state-4.is
+      known.element-state-5.is known.element-state-6.is known.element-state-7.is known.element-state-8.is
+      known.element-state-9.is known.element-state-10.is known.element-state-11.is known.element-state-12.is
+      known.element-state-13.is known.element-state-14.is known.element-state-15.is known.element-state-16.is
+      known.element-state-17.is known.element-state-18.is known.element-state-19.is known.element-state-20.is
+      known.element-state-21.is known.element-state-22.is known.element-state-23.is known.element-state-24.is
+      known.element-state-25.is in
+    known.permute_four.ensures.value 3 omega
+    ∙ ap keccak_f
+      ((λ i.
+        [ summed known.xor.ensures.value known.of.ensures.value 3 i,
+          summed known.xor-2.ensures.value known.of-2.ensures.value 3 i,
+          summed known.xor-3.ensures.value known.of-3.ensures.value 3 i,
+          summed known.xor-4.ensures.value known.of-4.ensures.value 3 i,
+          summed known.xor-5.ensures.value known.of-5.ensures.value 3 i,
+          summed known.xor-6.ensures.value known.of-6.ensures.value 3 i,
+          summed known.xor-7.ensures.value known.of-7.ensures.value 3 i,
+          summed known.xor-8.ensures.value known.of-8.ensures.value 3 i,
+          summed known.xor-9.ensures.value known.of-9.ensures.value 3 i,
+          summed known.xor-10.ensures.value known.of-10.ensures.value 3 i,
+          summed known.xor-11.ensures.value known.of-11.ensures.value 3 i,
+          summed known.xor-12.ensures.value known.of-12.ensures.value 3 i,
+          summed known.xor-13.ensures.value known.of-13.ensures.value 3 i,
+          summed known.xor-14.ensures.value known.of-14.ensures.value 3 i,
+          summed known.xor-15.ensures.value known.of-15.ensures.value 3 i,
+          summed known.xor-16.ensures.value known.of-16.ensures.value 3 i,
+          summed known.xor-17.ensures.value known.of-17.ensures.value 3 i, known.element-state-18.value 3,
+          known.element-state-19.value 3, known.element-state-20.value 3, known.element-state-21.value 3,
+          known.element-state-22.value 3, known.element-state-23.value 3, known.element-state-24.value 3,
+          known.element-state-25.value 3 ])
+      ∙ taken_in bytes at known.requires.fits3
+        known.lane-4.ensures.value known.lane-8.ensures.value known.lane-12.ensures.value
+        known.lane-16.ensures.value known.lane-20.ensures.value known.lane-24.ensures.value
+        known.lane-28.ensures.value known.lane-32.ensures.value known.lane-36.ensures.value
+        known.lane-40.ensures.value known.lane-44.ensures.value known.lane-48.ensures.value
+        known.lane-52.ensures.value known.lane-56.ensures.value known.lane-60.ensures.value
+        known.lane-64.ensures.value known.lane-68.ensures.value
+      ∙ ap (λ it. xor (one_of 3 it) (of_bytes (take 136 (drop at bytes) ++ replicate 64 0))) (sym all))
+
+-- One word of a state's digest
+word : (state : List (ℕ → ℕ)) (k i : ℕ) {f : ℕ → ℕ} {all : List ℕ} {w : ℕ} → get_elem? state i ≡ some f
+    → ((k : ℕ) → get_or all k 0 ≡ f k) → get_elem? all k ≡ some w → get_elem? (one_of k state) i ≡ some w
+word state k i {all} is lanes there = lane_at state k i is ∙ ap some (sym (lanes k) ∙ read all k there)
+
+pub four-digest_of-returns {𝓁} : four-digest_of-returns-goal {𝓁}
+four-digest_of-returns known =
+    let state = known.args.state.now in
+    let k = known.args.k in
+    known.bytes_of.ensures.value
+    ∙ four_lanes (one_of k state)
+      (word state k 0 known.element-state.is known.all.ensures.value known.element-value.is)
+      (word state k 1 known.element-state-2.is known.all-2.ensures.value known.element-value-2.is)
+      (word state k 2 known.element-state-3.is known.all-3.ensures.value known.element-value-3.is)
+      (word state k 3 known.element-state-4.is known.all-4.ensures.value known.element-value-4.is)

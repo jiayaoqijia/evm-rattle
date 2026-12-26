@@ -1,0 +1,34 @@
+-- The filters
+from RattleGenerated.Prelude use ThisTarget
+mod Blooms ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Numbers.Bits use big_endian
+use Rattle.receipts.crate.needs as needs
+from Rattle.receipts.specs.Lemmas use by_hashes, entries_of_topics, logs_hashed
+from native.List use replicate
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub blooms-bloom-returns {𝓁} : needs.blooms-bloom-returns-goal {𝓁}
+blooms-bloom-returns known =
+    let none_left : known.loop-hashed.hashed-iterator ≡ [] =
+      grind only (with_elements, known.next.ensures.value, known.in-None.is) in
+    ap (by_hashes known.loop-hashed.bloom) (sym none_left) ∙ known.loop-hashed.invariant
+    ∙ logs_hashed (replicate 256 0) known.args.logs.now
+
+pub blooms-entries-loop-topic-preserved {𝓁} : needs.blooms-entries-loop-topic-preserved-goal {𝓁}
+blooms-entries-loop-topic-preserved known =
+    let all = known.loop-topic.all in
+    let rest = known.borrow-next-2.new in
+    let topic = known.in-Some-next.field-0.now in
+    let first : known.loop-topic.topic-iterator ≡ topic ∷ rest =
+      grind only (with_elements, known.next-2.ensures.value, known.in-Some-next.is) in
+    let entry : known.to_vec-2.result ≡ big_endian 32 topic =
+      grind only (with_elements, known.to_vec-2.ensures.value) ∙ known.to_be_bytes-2.ensures.value in
+    ap (λ (it : List (List ℕ)). it ++ entries_of_topics rest) known.push-2.ensures.value
+    ∙ append_assoc all [ known.to_vec-2.result ] (entries_of_topics rest)
+    ∙ ap (λ (it : List ℕ). all ++ (it ∷ entries_of_topics rest)) entry
+    ∙ ap (λ (it : List ℕ). all ++ entries_of_topics it) (sym first)
+    ∙ known.loop-topic.invariant

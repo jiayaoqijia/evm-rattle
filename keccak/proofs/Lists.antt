@@ -7,14 +7,14 @@ from std.List use List, [], ◌∷◌
 from std.Option use some
 from std.Path use ◌≡◌
 
-pub read : (list : List ℕ) (i : ℕ) {x : ℕ} → get_elem? list i ≡ some x → get_or list i 0 ≡ x
+pub read : {A : Type 0} {d : A} (list : List A) (i : ℕ) {x : A} → get_elem? list i ≡ some x → get_or list i d ≡ x
 read [] i is = absurd cc
 read (y ∷ rest) zero is = cc
 read (y ∷ rest) (suc i) is = read rest i is
 
 -- A list of 25 elements, from what the code reads of it.
-pub twenty_five : (a : List ℕ) {a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21
-      a22 a23 a24 : ℕ}
+pub twenty_five : {A : Type 0} (a : List A) {a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21
+      a22 a23 a24 : A}
     → length a ≡ 25
     → get_elem? a 0 ≡ some a0 → get_elem? a 1 ≡ some a1 → get_elem? a 2 ≡ some a2 → get_elem? a 3 ≡ some a3
     → get_elem? a 4 ≡ some a4 → get_elem? a 5 ≡ some a5 → get_elem? a 6 ≡ some a6 → get_elem? a 7 ≡ some a7

@@ -8,5 +8,6 @@ from std.List use append-nil, append_assoc
 pub mod Kept
 pub mod Nodes
 pub mod Paths
+pub mod Rows
 
 pub ruleset default_tactic = (with_elements, elements, lengths, append-nil, append_assoc)

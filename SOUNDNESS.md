@@ -56,6 +56,10 @@ They give the known digests and the same as execution-specs in thousands of case
 `proofs/Checks.antt` in both hash crates works out the tables of constants from the rules
 behind them.
 
+`keccak256_each` hashes many messages, four at a time in the four parts of a vector. Its
+contract says that each digest is the one that `keccak256` in `keccak/specs` gives, so there is
+no second specification to trust. `keccak/specs/Lanes.antt` only says how the code goes along.
+
 **Whole messages.** When `precompiles::complete` returns, the specification can go from the
 start of the message to the same ending and the same world, in turns of the machine and
 answers of precompiled contracts. For the five without a proof, the answer is any that fits

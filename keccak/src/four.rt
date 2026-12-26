@@ -1,0 +1,333 @@
+//! The permutation of four states at once, with one lane of each in a vector
+//!
+//! ethrex hashes several messages together like this, and so does the Keccak team's own code.
+
+use crate::permutation::ROUND_CONSTANTS;
+use crate::sponge::{bytes_of, lane};
+use core::simd::prelude::*;
+use std::marker::Model;
+
+ghost { from Prim.Native.Nat use bit_and, bit_xor };
+ghost { from native.List use get_or, replicate };
+
+/// The same lane of four states. A contract sees it as the function from a state's number to that state's lane.
+#[derive(Clone, Copy)]
+pub(crate) struct Four {
+    lanes: u64x4,
+}
+
+impl Model for Four {
+    ghost Value = { ℕ → ℕ };
+    ghost Four = { λ lanes k. get_or lanes k 0 };
+}
+
+impl Four {
+    #[inline(always)]
+    pub(crate) fn of(lanes: [u64; 4]) -> Four
+        ensures { result ≡ λ k. get_or lanes k 0 }
+    {
+        Four { lanes: u64x4::from_array(lanes) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn all(self) -> [u64; 4]
+        ensures { (k : ℕ) → get_or result k 0 ≡ self k }
+    {
+        self.lanes.to_array()
+    }
+
+    /// The parity of a column
+    #[inline(always)]
+    fn parity(a: Four, b: Four, c: Four, d: Four, e: Four) -> Four
+        ensures { result ≡ λ k. bit_xor (bit_xor (bit_xor (bit_xor (a k) (b k)) (c k)) (d k)) (e k) }
+    {
+        Four { lanes: a.lanes ^ b.lanes ^ c.lanes ^ d.lanes ^ e.lanes }
+    }
+
+    /// Two parities, the second turned by a bit
+    #[inline(always)]
+    fn beside(a: Four, b: Four) -> Four
+        ensures { result ≡ λ k. bit_xor (a k) (specs.rotl 1 (b k)) }
+    {
+        let turned = (b.lanes << u64x4::splat(1)) + (b.lanes >> u64x4::splat(63));
+        Four { lanes: a.lanes ^ turned }
+    }
+
+    #[inline(always)]
+    pub(crate) fn xor(a: Four, b: Four) -> Four
+        ensures { result ≡ λ k. bit_xor (a k) (b k) }
+        ensures small { (k : ℕ) → result k < 2 ^ 64 }
+    {
+        Four { lanes: a.lanes ^ b.lanes }
+    }
+
+    /// The sum, turned by `N` bits
+    #[inline(always)]
+    fn turned<const N: u64>(a: Four, b: Four) -> Four
+        requires { (0 < N) × (N < 64) }
+        ensures { result ≡ λ k. specs.rotl N (bit_xor (a k) (b k)) }
+    {
+        let sum = a.lanes ^ b.lanes;
+        Four { lanes: (sum << u64x4::splat(N)) + (sum >> u64x4::splat(64 - N)) }
+    }
+
+    /// What chi makes of three lanes beside each other
+    #[inline(always)]
+    fn chosen(a: Four, b: Four, c: Four) -> Four
+        ensures { result ≡ λ k. bit_xor (a k) (bit_and (specs.complement (b k)) (c k)) }
+    {
+        Four { lanes: a.lanes ^ (!b.lanes & c.lanes) }
+    }
+
+    /// Keeps the lanes where the mask has only ones, and empties those where it is zero.
+    #[inline(always)]
+    fn masked(a: Four, mask: Four) -> Four
+        ensures keeps { (k : ℕ) → mask k ≡ 2 ^ 64 - 1 → result k ≡ a k }
+        ensures empties { (k : ℕ) → mask k ≡ 0 → result k ≡ 0 }
+    {
+        Four { lanes: a.lanes & mask.lanes }
+    }
+
+    /// The same number for each state
+    #[inline(always)]
+    fn plus(a: Four, constant: u64) -> Four
+        ensures { (k : ℕ) → k < 4 → result k ≡ bit_xor (a k) constant }
+    {
+        Four { lanes: a.lanes ^ u64x4::splat(constant) }
+    }
+}
+
+/// One round, as in `permutation.rt`
+macro_rules! round {
+    (
+        $constant:expr,
+        [$a0:ident, $a1:ident, $a2:ident, $a3:ident, $a4:ident, $a5:ident, $a6:ident, $a7:ident, $a8:ident,
+         $a9:ident, $a10:ident, $a11:ident, $a12:ident, $a13:ident, $a14:ident, $a15:ident, $a16:ident,
+         $a17:ident, $a18:ident, $a19:ident, $a20:ident, $a21:ident, $a22:ident, $a23:ident, $a24:ident],
+        [$e0:ident, $e1:ident, $e2:ident, $e3:ident, $e4:ident, $e5:ident, $e6:ident, $e7:ident, $e8:ident,
+         $e9:ident, $e10:ident, $e11:ident, $e12:ident, $e13:ident, $e14:ident, $e15:ident, $e16:ident,
+         $e17:ident, $e18:ident, $e19:ident, $e20:ident, $e21:ident, $e22:ident, $e23:ident, $e24:ident]
+    ) => {
+        // Theta
+        let c0 = Four::parity($a0, $a5, $a10, $a15, $a20);
+        let c1 = Four::parity($a1, $a6, $a11, $a16, $a21);
+        let c2 = Four::parity($a2, $a7, $a12, $a17, $a22);
+        let c3 = Four::parity($a3, $a8, $a13, $a18, $a23);
+        let c4 = Four::parity($a4, $a9, $a14, $a19, $a24);
+        let d0 = Four::beside(c4, c1);
+        let d1 = Four::beside(c0, c2);
+        let d2 = Four::beside(c1, c3);
+        let d3 = Four::beside(c2, c4);
+        let d4 = Four::beside(c3, c0);
+
+        // Rho and pi
+        let b0 = Four::xor($a0, d0);
+        let b1 = Four::turned::<44>($a6, d1);
+        let b2 = Four::turned::<43>($a12, d2);
+        let b3 = Four::turned::<21>($a18, d3);
+        let b4 = Four::turned::<14>($a24, d4);
+        let b5 = Four::turned::<28>($a3, d3);
+        let b6 = Four::turned::<20>($a9, d4);
+        let b7 = Four::turned::<3>($a10, d0);
+        let b8 = Four::turned::<45>($a16, d1);
+        let b9 = Four::turned::<61>($a22, d2);
+        let b10 = Four::turned::<1>($a1, d1);
+        let b11 = Four::turned::<6>($a7, d2);
+        let b12 = Four::turned::<25>($a13, d3);
+        let b13 = Four::turned::<8>($a19, d4);
+        let b14 = Four::turned::<18>($a20, d0);
+        let b15 = Four::turned::<27>($a4, d4);
+        let b16 = Four::turned::<36>($a5, d0);
+        let b17 = Four::turned::<10>($a11, d1);
+        let b18 = Four::turned::<15>($a17, d2);
+        let b19 = Four::turned::<56>($a23, d3);
+        let b20 = Four::turned::<62>($a2, d2);
+        let b21 = Four::turned::<55>($a8, d3);
+        let b22 = Four::turned::<39>($a14, d4);
+        let b23 = Four::turned::<41>($a15, d0);
+        let b24 = Four::turned::<2>($a21, d1);
+
+        // Chi, and iota on the first lane
+        let $e0 = Four::plus(Four::chosen(b0, b1, b2), $constant);
+        let $e1 = Four::chosen(b1, b2, b3);
+        let $e2 = Four::chosen(b2, b3, b4);
+        let $e3 = Four::chosen(b3, b4, b0);
+        let $e4 = Four::chosen(b4, b0, b1);
+        let $e5 = Four::chosen(b5, b6, b7);
+        let $e6 = Four::chosen(b6, b7, b8);
+        let $e7 = Four::chosen(b7, b8, b9);
+        let $e8 = Four::chosen(b8, b9, b5);
+        let $e9 = Four::chosen(b9, b5, b6);
+        let $e10 = Four::chosen(b10, b11, b12);
+        let $e11 = Four::chosen(b11, b12, b13);
+        let $e12 = Four::chosen(b12, b13, b14);
+        let $e13 = Four::chosen(b13, b14, b10);
+        let $e14 = Four::chosen(b14, b10, b11);
+        let $e15 = Four::chosen(b15, b16, b17);
+        let $e16 = Four::chosen(b16, b17, b18);
+        let $e17 = Four::chosen(b17, b18, b19);
+        let $e18 = Four::chosen(b18, b19, b15);
+        let $e19 = Four::chosen(b19, b15, b16);
+        let $e20 = Four::chosen(b20, b21, b22);
+        let $e21 = Four::chosen(b21, b22, b23);
+        let $e22 = Four::chosen(b22, b23, b24);
+        let $e23 = Four::chosen(b23, b24, b20);
+        let $e24 = Four::chosen(b24, b20, b21);
+    };
+}
+
+/// All 24 rounds for four states
+///
+/// This stays a function of its own: inlined, the compiler takes the vectors apart around the first round.
+#[inline(never)]
+pub(crate) fn permute_four(state: [Four; 25]) -> [Four; 25]
+    ensures { (k : ℕ) → k < 4 → specs.one_of k result ≡ specs.keccak_f (specs.one_of k state) }
+{
+    let [mut a0, mut a1, mut a2, mut a3, mut a4, mut a5, mut a6, mut a7, mut a8, mut a9, mut a10, mut a11,
+         mut a12, mut a13, mut a14, mut a15, mut a16, mut a17, mut a18, mut a19, mut a20, mut a21, mut a22,
+         mut a23, mut a24] = state;
+    let mut i = 0;
+    while i < 24 {
+        round!(
+            ROUND_CONSTANTS[i],
+            [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21,
+             a22, a23, a24],
+            [e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21,
+             e22, e23, e24]
+        );
+        round!(
+            ROUND_CONSTANTS[i + 1],
+            [e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19, e20, e21,
+             e22, e23, e24],
+            [f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21,
+             f22, f23, f24]
+        );
+        a0 = f0;
+        a1 = f1;
+        a2 = f2;
+        a3 = f3;
+        a4 = f4;
+        a5 = f5;
+        a6 = f6;
+        a7 = f7;
+        a8 = f8;
+        a9 = f9;
+        a10 = f10;
+        a11 = f11;
+        a12 = f12;
+        a13 = f13;
+        a14 = f14;
+        a15 = f15;
+        a16 = f16;
+        a17 = f17;
+        a18 = f18;
+        a19 = f19;
+        a20 = f20;
+        a21 = f21;
+        a22 = f22;
+        a23 = f23;
+        a24 = f24;
+        i += 2;
+    }
+    [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22,
+     a23, a24]
+}
+
+/// Starts the marked states again from zeros.
+#[inline(always)]
+pub(crate) fn emptied(state: [Four; 25], fresh: [bool; 4]) -> [Four; 25]
+    ensures empties { (k : ℕ) → k < 4 → get_or fresh k false ≡ true → specs.one_of k result ≡ replicate 25 0 }
+    ensures keeps { (k : ℕ) → k < 4 → get_or fresh k false ≡ false → specs.one_of k result ≡ specs.one_of k state }
+{
+    let mask = Four::of([
+        if fresh[0] { 0 } else { u64::MAX },
+        if fresh[1] { 0 } else { u64::MAX },
+        if fresh[2] { 0 } else { u64::MAX },
+        if fresh[3] { 0 } else { u64::MAX },
+    ]);
+    let [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21,
+         a22, a23, a24] = state;
+    [
+        Four::masked(a0, mask),
+        Four::masked(a1, mask),
+        Four::masked(a2, mask),
+        Four::masked(a3, mask),
+        Four::masked(a4, mask),
+        Four::masked(a5, mask),
+        Four::masked(a6, mask),
+        Four::masked(a7, mask),
+        Four::masked(a8, mask),
+        Four::masked(a9, mask),
+        Four::masked(a10, mask),
+        Four::masked(a11, mask),
+        Four::masked(a12, mask),
+        Four::masked(a13, mask),
+        Four::masked(a14, mask),
+        Four::masked(a15, mask),
+        Four::masked(a16, mask),
+        Four::masked(a17, mask),
+        Four::masked(a18, mask),
+        Four::masked(a19, mask),
+        Four::masked(a20, mask),
+        Four::masked(a21, mask),
+        Four::masked(a22, mask),
+        Four::masked(a23, mask),
+        Four::masked(a24, mask),
+    ]
+}
+
+/// Adds a block of its own to each state, and permutes them.
+pub(crate) fn absorb_four(
+    state: [Four; 25],
+    b0: &[u8], p0: usize,
+    b1: &[u8], p1: usize,
+    b2: &[u8], p2: usize,
+    b3: &[u8], p3: usize,
+) -> [Four; 25]
+    requires fits0 { p0 + 136 ≤ length b0.now }
+    requires fits1 { p1 + 136 ≤ length b1.now }
+    requires fits2 { p2 + 136 ≤ length b2.now }
+    requires fits3 { p3 + 136 ≤ length b3.now }
+    ensures lane0 { specs.one_of 0 result ≡ specs.mixed (specs.one_of 0 state) (take 136 (drop p0 b0.now)) }
+    ensures lane1 { specs.one_of 1 result ≡ specs.mixed (specs.one_of 1 state) (take 136 (drop p1 b1.now)) }
+    ensures lane2 { specs.one_of 2 result ≡ specs.mixed (specs.one_of 2 state) (take 136 (drop p2 b2.now)) }
+    ensures lane3 { specs.one_of 3 result ≡ specs.mixed (specs.one_of 3 state) (take 136 (drop p3 b3.now)) }
+{
+    let [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21,
+         a22, a23, a24] = state;
+    permute_four([
+        Four::xor(a0, Four::of([lane(b0, p0), lane(b1, p1), lane(b2, p2), lane(b3, p3)])),
+        Four::xor(a1, Four::of([lane(b0, p0 + 8), lane(b1, p1 + 8), lane(b2, p2 + 8), lane(b3, p3 + 8)])),
+        Four::xor(a2, Four::of([lane(b0, p0 + 16), lane(b1, p1 + 16), lane(b2, p2 + 16), lane(b3, p3 + 16)])),
+        Four::xor(a3, Four::of([lane(b0, p0 + 24), lane(b1, p1 + 24), lane(b2, p2 + 24), lane(b3, p3 + 24)])),
+        Four::xor(a4, Four::of([lane(b0, p0 + 32), lane(b1, p1 + 32), lane(b2, p2 + 32), lane(b3, p3 + 32)])),
+        Four::xor(a5, Four::of([lane(b0, p0 + 40), lane(b1, p1 + 40), lane(b2, p2 + 40), lane(b3, p3 + 40)])),
+        Four::xor(a6, Four::of([lane(b0, p0 + 48), lane(b1, p1 + 48), lane(b2, p2 + 48), lane(b3, p3 + 48)])),
+        Four::xor(a7, Four::of([lane(b0, p0 + 56), lane(b1, p1 + 56), lane(b2, p2 + 56), lane(b3, p3 + 56)])),
+        Four::xor(a8, Four::of([lane(b0, p0 + 64), lane(b1, p1 + 64), lane(b2, p2 + 64), lane(b3, p3 + 64)])),
+        Four::xor(a9, Four::of([lane(b0, p0 + 72), lane(b1, p1 + 72), lane(b2, p2 + 72), lane(b3, p3 + 72)])),
+        Four::xor(a10, Four::of([lane(b0, p0 + 80), lane(b1, p1 + 80), lane(b2, p2 + 80), lane(b3, p3 + 80)])),
+        Four::xor(a11, Four::of([lane(b0, p0 + 88), lane(b1, p1 + 88), lane(b2, p2 + 88), lane(b3, p3 + 88)])),
+        Four::xor(a12, Four::of([lane(b0, p0 + 96), lane(b1, p1 + 96), lane(b2, p2 + 96), lane(b3, p3 + 96)])),
+        Four::xor(a13, Four::of([lane(b0, p0 + 104), lane(b1, p1 + 104), lane(b2, p2 + 104), lane(b3, p3 + 104)])),
+        Four::xor(a14, Four::of([lane(b0, p0 + 112), lane(b1, p1 + 112), lane(b2, p2 + 112), lane(b3, p3 + 112)])),
+        Four::xor(a15, Four::of([lane(b0, p0 + 120), lane(b1, p1 + 120), lane(b2, p2 + 120), lane(b3, p3 + 120)])),
+        Four::xor(a16, Four::of([lane(b0, p0 + 128), lane(b1, p1 + 128), lane(b2, p2 + 128), lane(b3, p3 + 128)])),
+        a17,
+        a18,
+        a19,
+        a20,
+        a21,
+        a22,
+        a23,
+        a24,
+    ])
+}
+
+/// The digest of state number `k`
+pub(crate) fn digest_of(state: &[Four; 25], k: usize) -> [u8; 32]
+    requires { k < 4 }
+    ensures { result ≡ take 32 (specs.to_bytes (specs.one_of k state.now)) }
+{
+    bytes_of(state[0].all()[k], state[1].all()[k], state[2].all()[k], state[3].all()[k])
+}

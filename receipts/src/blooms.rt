@@ -1,9 +1,9 @@
 //! Filters of 2048 bits. Each address and each topic of a log sets three of them.
 
-use keccak::keccak256;
+use keccak::keccak256_each;
 use world::Log;
 
-ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
+ghost { from Rattle.receipts.specs.Lemmas use by_hash, entries };
 
 /// Sets the bit that two bytes of a hash name.
 fn mark(bloom: &mut [u8; 256], hashed: &[u8; 32], i: usize)
@@ -14,26 +14,36 @@ fn mark(bloom: &mut [u8; 256], hashed: &[u8; 32], i: usize)
     bloom[at / 8] |= 1u8 << (7 - at % 8);
 }
 
-/// EELS: add_to_bloom
-fn add(bloom: &mut [u8; 256], entry: &[u8])
-    ensures { bloom.new ≡ specs.added bloom.old entry.now }
+/// EELS: add_to_bloom, for an entry with this hash
+fn add(bloom: &mut [u8; 256], hashed: &[u8; 32])
+    ensures { bloom.new ≡ by_hash bloom.old hashed.now }
 {
-    let hashed = keccak256(entry);
-    mark(bloom, &hashed, 0);
-    mark(bloom, &hashed, 2);
-    mark(bloom, &hashed, 4);
+    mark(bloom, hashed, 0);
+    mark(bloom, hashed, 2);
+    mark(bloom, hashed, 4);
 }
 
-/// The filter of these logs. EELS: logs_bloom
+/// What these logs add to a filter: each address and each topic
+fn entries(logs: &[Log]) -> Vec<Vec<u8>>
+    ensures { result ≡ entries logs.now }
+{
+    let mut all = Vec::new();
+    for log in logs {
+        all.push(log.address.to_be_bytes()[12..].to_vec());
+        for topic in &log.topics {
+            all.push(topic.to_be_bytes().to_vec());
+        }
+    }
+    all
+}
+
+/// The filter of these logs, whose entries are hashed together. EELS: logs_bloom
 pub fn bloom(logs: &[Log]) -> [u8; 256]
     ensures { result ≡ specs.bloom logs.now }
 {
     let mut bloom = [0u8; 256];
-    for log in logs {
-        add(&mut bloom, &log.address.to_be_bytes()[12..]);
-        for topic in &log.topics {
-            add(&mut bloom, &topic.to_be_bytes());
-        }
+    for hashed in &keccak256_each(&entries(logs)) {
+        add(&mut bloom, hashed);
     }
     bloom
 }

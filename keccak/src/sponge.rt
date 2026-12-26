@@ -3,7 +3,7 @@
 use crate::permutation::permute;
 use core::slice::{chunk_at_mut, copy_chunk_at};
 
-ghost { from Rattle.core.specs.Numbers.Bits use of_little_endian };
+ghost { from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian };
 ghost { from native.List use replicate };
 
 /// How many bytes of a message go into the state at once
@@ -11,7 +11,7 @@ const RATE: usize = 136;
 
 /// The eight bytes at `at`, as a lane
 #[inline(always)]
-fn lane(bytes: &[u8], at: usize) -> u64
+pub(crate) fn lane(bytes: &[u8], at: usize) -> u64
     requires { at + 8 ≤ length bytes.now }
     ensures { result ≡ of_little_endian (take 8 (drop at bytes.now)) }
 {
@@ -57,7 +57,7 @@ fn absorb(state: [u64; 25], bytes: &[u8], at: usize) -> [u64; 25]
 }
 
 /// The last block: what is left of the message, and the padding
-fn last_block(data: &[u8], at: usize) -> [u8; 136]
+pub(crate) fn last_block(data: &[u8], at: usize) -> [u8; 136]
     requires { at ≤ length «data».now }
     requires { length «data».now < at + 136 }
     ensures { result ≡ drop at «data».now ++ specs.fill (at + 135 - length «data».now) }
@@ -70,16 +70,24 @@ fn last_block(data: &[u8], at: usize) -> [u8; 136]
     last
 }
 
+/// Four lanes, as bytes
+#[inline(always)]
+pub(crate) fn bytes_of(w0: u64, w1: u64, w2: u64, w3: u64) -> [u8; 32]
+    ensures { result ≡ little_endian 8 w0 ++ little_endian 8 w1 ++ little_endian 8 w2 ++ little_endian 8 w3 }
+{
+    let mut bytes = [0; 32];
+    *chunk_at_mut::<u8, 8>(&mut bytes, 0) = w0.to_le_bytes();
+    *chunk_at_mut::<u8, 8>(&mut bytes, 8) = w1.to_le_bytes();
+    *chunk_at_mut::<u8, 8>(&mut bytes, 16) = w2.to_le_bytes();
+    *chunk_at_mut::<u8, 8>(&mut bytes, 24) = w3.to_le_bytes();
+    bytes
+}
+
 /// The first four lanes of a state, as bytes
 fn digest(state: &[u64; 25]) -> [u8; 32]
     ensures { result ≡ take 32 (specs.to_bytes state.now) }
 {
-    let mut bytes = [0; 32];
-    *chunk_at_mut::<u8, 8>(&mut bytes, 0) = state[0].to_le_bytes();
-    *chunk_at_mut::<u8, 8>(&mut bytes, 8) = state[1].to_le_bytes();
-    *chunk_at_mut::<u8, 8>(&mut bytes, 16) = state[2].to_le_bytes();
-    *chunk_at_mut::<u8, 8>(&mut bytes, 24) = state[3].to_le_bytes();
-    bytes
+    bytes_of(state[0], state[1], state[2], state[3])
 }
 
 /// The Keccak-256 digest of `data`

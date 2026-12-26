@@ -1,0 +1,58 @@
+-- What four lanes hold while they hash any number of messages
+--
+-- This says how the code in `src/each.rt` goes along. What it computes is `keccak256`, in `Lib.antt`.
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.keccak.specs use absorb, fill, keccak256, to_bytes
+from Rattle.keccak.types use each-Work
+from RattleGenerated.Prelude use ◌⊎◌
+from native.List use drop, get_or, length, replicate, take
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- How many blocks a message makes with its padding
+abbrev pub blocks : List ℕ → ℕ
+blocks message = suc (length message / 136)
+
+-- The blocks of all messages
+abbrev pub to_come : List (List ℕ) → ℕ
+to_come [] = 0
+to_come (message ∷ rest) = blocks message + to_come rest
+
+-- The last block
+abbrev pub last_of : List ℕ → List ℕ
+last_of message =
+    drop (136 * (length message / 136)) message ++ fill (136 * (length message / 136) + 135 - length message)
+
+abbrev pub message_of : List (List ℕ) → each-Work → List ℕ
+message_of messages work = get_or messages work.who []
+
+-- The state that a lane goes on from
+abbrev pub from : Bool → List ℕ → List ℕ
+from fresh state = cond fresh (replicate 25 0) state
+
+-- A lane is on its way through a message, or there are no more messages.
+abbrev pub Lane : (messages : List (List ℕ)) (next : ℕ) (work : each-Work) (state : List ℕ) → Type 0
+Lane messages next work state =
+    (work.left ≡ 0 → length messages ≤ next)
+    × (0 < work.left →
+      (work.who < length messages) × (work.left ≤ blocks (message_of messages work))
+      × (work.last ≡ last_of (message_of messages work))
+      × (from work.fresh state
+        ≡ absorb (blocks (message_of messages work) - work.left) (message_of messages work)))
+
+-- The same after the lane's next block went into its state
+abbrev pub Stepped : (messages : List (List ℕ)) (work : each-Work) (state : List ℕ) → Type 0
+Stepped messages work state =
+    (1 < work.left →
+      state ≡ absorb (suc (blocks (message_of messages work)) - work.left) (message_of messages work))
+    × (work.left ≡ 1 → take 32 (to_bytes state) ≡ keccak256 (message_of messages work))
+
+-- Digest number j is there.
+abbrev pub Right : (messages digests : List (List ℕ)) (j : ℕ) → Type 0
+Right messages digests j = get_or digests j [] ≡ keccak256 (get_or messages j [])
+
+-- A lane has message number j.
+abbrev pub Has : each-Work → ℕ → Type 0
+Has work j = (0 < work.left) × (work.who ≡ j)

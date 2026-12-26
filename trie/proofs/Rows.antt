@@ -1,0 +1,219 @@
+-- The children of a branch
+from RattleGenerated.Prelude use ThisTarget
+mod Rows ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front
+from Rattle.keccak.specs use keccak256
+from Rattle.rlp.specs use string
+use Rattle.trie.crate.needs as needs
+from Rattle.trie.specs use child, each, joined, listed, placed, waiting
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use ltb
+from native.List use drop, elements, get_elem?, length, lengths, take, take_of_length-le
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists
+
+waiting-append : (a b : List (Option (List ℕ))) → waiting (a ++ b) ≡ waiting a + waiting b
+waiting-append [] _ = omega only
+waiting-append (None ∷ rest) b = omega only (waiting-append rest b)
+waiting-append (Some _ ∷ rest) b = waiting-append rest b
+
+-- One more child that is ready
+placed-some : (ready : List (Option (List ℕ))) (hashes : List (List ℕ)) (it : List ℕ)
+    → placed (ready ++ [ Some it ]) hashes ≡ placed ready hashes ++ [ it ]
+placed-some [] _ _ = refl
+placed-some (Some x ∷ rest) hashes it = ap (λ (l : List (List ℕ)). x ∷ l) (placed-some rest hashes it)
+placed-some (None ∷ rest) [] it = ap (λ (l : List (List ℕ)). [] ∷ l) (placed-some rest [] it)
+placed-some (None ∷ rest) (hash ∷ hashes) it =
+    ap (λ (l : List (List ℕ)). hash ∷ l) (placed-some rest hashes it)
+
+-- One more that waits, and its hash
+placed-none : (ready : List (Option (List ℕ))) (hashes : List (List ℕ)) (hash : List ℕ)
+    → waiting ready ≡ length hashes
+    → placed (ready ++ [ None ]) (hashes ++ [ hash ]) ≡ placed ready hashes ++ [ hash ]
+placed-none [] [] _ _ = refl
+placed-none [] (_ ∷ _) _ same = absurd (omega only same)
+placed-none (Some x ∷ rest) hashes hash same =
+    ap (λ (l : List (List ℕ)). x ∷ l) (placed-none rest hashes hash same)
+placed-none (None ∷ rest) [] _ same = absurd (omega only same)
+placed-none (None ∷ rest) (first ∷ hashes) hash same =
+    ap (λ (l : List (List ℕ)). first ∷ l) (placed-none rest hashes hash (omega only same))
+
+map-append : (f : List ℕ → List ℕ) (a b : List (List ℕ)) → map f (a ++ b) ≡ map f a ++ map f b
+map-append _ [] _ = refl
+map-append f (x ∷ a) b = ap (λ (l : List (List ℕ)). f x ∷ l) (map-append f a b)
+
+length-map : (f : List ℕ → List ℕ) (a : List (List ℕ)) → length (map f a) ≡ length a
+length-map _ [] = refl
+length-map f (_ ∷ a) = ap suc (length-map f a)
+
+-- ---- Children that a function gives
+
+pub joined-append : (a : List (List ℕ)) (it : List ℕ) → joined (a ++ [ it ]) ≡ joined a ++ it
+joined-append [] it = append-nil it
+joined-append (x ∷ a) it = ap (λ (l : List ℕ). x ++ l) (joined-append a it) ∙ sym (append_assoc x (joined a) it)
+
+pub joined-listed : (f : ℕ → List ℕ) (count : ℕ) → joined (listed f count) ≡ each f count
+joined-listed _ zero = refl
+joined-listed f (suc count) =
+    joined-append (listed f count) (f count) ∙ ap (λ (l : List ℕ). l ++ f count) (joined-listed f count)
+
+length-listed : (f : ℕ → List ℕ) (count : ℕ) → length (listed f count) ≡ count
+length-listed _ zero = refl
+length-listed f (suc count) = grind (lengths, length-listed f count)
+
+pub at_listed : (f : ℕ → List ℕ) (count i : ℕ) → i < count → get_elem? (listed f count) i ≡ Some (f i)
+at_listed _ zero _ inside = absurd (omega only inside)
+at_listed f (suc count) i inside =
+    let size = length-listed f count in
+    let cases : (i < count) ⊎ (i ≡ count) = omega only inside in
+    elim cases [
+      inl before ↦
+        at_front (listed f count) [ f count ] i (omega only (before, size)) ∙ at_listed f count i before
+    | inr last ↦
+        at_back (listed f count) [ f count ] i 0 (omega only (last, size)) ∙ ap (λ (n : ℕ). Some (f n)) (sym last)
+    ]
+
+-- ---- One child
+
+string_hash : (hash : List ℕ) → length hash ≡ 32 → string hash ≡ 0xa0 ∷ hash
+string_hash [] size = absurd (omega only size)
+string_hash (_ ∷ []) size = absurd (omega only size)
+string_hash (x ∷ y ∷ rest) size = grind (size)
+
+pub rows-impl-Short-hashed-returns {𝓁} : needs.rows-impl-Short-hashed-returns-goal {𝓁}
+rows-impl-Short-hashed-returns known =
+    let hash = known.args.hash.now in
+    let front : known.split_at_mut.result.0.new ≡ [ 0xa0 ] =
+      known.end-value.0 ∙ known.split_at_mut.ensures.front ∙ (grind (elements)) in
+    let whole : known.borrow-split_at_mut.new ≡ 0xa0 ∷ hash =
+      known.split_at_mut.ensures.writes_back
+      ∙ ap₂ (λ (a b : List ℕ). a ++ b) front (known.end-value.1.0 ∙ known.copy_from_slice.ensures.value) in
+    ap (take 33) whole
+    ∙ ap (λ (it : List ℕ). 0xa0 ∷ it) (take_of_length-le hash {i = 32} (omega only known.ranges.hash-length))
+    ∙ sym (string_hash hash known.ranges.hash-length)
+
+-- ---- A row
+
+pub rows-impl-Row-put-invariant_of-self {𝓁} : needs.rows-impl-Row-put-invariant_of-self-goal {𝓁}
+rows-impl-Row-put-invariant_of-self known = record {
+      waiting =
+        ap waiting known.push.ensures.value ∙ waiting-append known.fields_of-self.ready [ Some known.args.child ]
+        ∙ (omega only known.invariant_of-self.waiting);
+    }
+
+pub rows-impl-Row-put-returns {𝓁} : needs.rows-impl-Row-put-returns-goal {𝓁}
+rows-impl-Row-put-returns known =
+    let hashes = map (λ (it : List ℕ). string (keccak256 it)) known.fields_of-self.long in
+    known.end-self ∙ ap (λ (it : List (Option (List ℕ))). placed it hashes) known.push.ensures.value
+    ∙ placed-some known.fields_of-self.ready hashes known.args.child
+    ∙ ap (λ (it : List (List ℕ)). it ++ [ known.args.child ]) (sym known.fields_of-self.is)
+
+pub rows-impl-Row-push-invariant_of-self {𝓁} : needs.rows-impl-Row-push-invariant_of-self-goal {𝓁}
+rows-impl-Row-push-invariant_of-self known =
+    let ready = known.fields_of-self.ready in
+    let long = known.fields_of-self.long in
+    record {
+      waiting = elim known.if-len-lt32.branch [
+          inl way ↦
+            ap waiting (way.self-ready-is ∙ way.push.ensures.value) ∙ waiting-append ready [ Some way.new.result ]
+            ∙ (omega only (known.invariant_of-self.waiting, ap length way.self-long-is))
+        | inr way ↦
+            let longer : length known.if-len-lt32.self-long ≡ suc (length long) =
+              grind (lengths, way.self-long-is, way.push-else-len-lt32-2.ensures.value) in
+            ap waiting (way.self-ready-is ∙ way.push-else-len-lt32.ensures.value) ∙ waiting-append ready [ None ]
+            ∙ (omega only (known.invariant_of-self.waiting, longer))
+        ];
+    }
+
+pub rows-impl-Row-push-returns {𝓁} : needs.rows-impl-Row-push-returns-goal {𝓁}
+rows-impl-Row-push-returns known =
+    let ready = known.fields_of-self.ready in
+    let long = known.fields_of-self.long in
+    let node = known.args.node in
+    let f : List ℕ → List ℕ = λ (it : List ℕ). string (keccak256 it) in
+    let before : placed ready (map f long) ≡ known.args.self.old = sym known.fields_of-self.is in
+    let as_child : (is_short : Bool) → ltb (length node) 32 ≡ is_short → cond is_short node (f node) ≡ child node =
+      λ is_short is. ap (λ (it : Bool). cond it node (f node)) (sym is) in
+    known.end-self ∙ (elim known.if-len-lt32.branch [
+      inl way ↦
+        let short : ltb (length node) 32 ≡ true = grind only (way.if-len-lt32.is, known.len.ensures.value) in
+        let is : way.new.result ≡ node = way.new.ensures.value ∙ way.deref.ensures.value in
+        ap₂ (λ (r : List (Option (List ℕ))) (l : List (List ℕ)). placed r (map f l))
+          (way.self-ready-is ∙ way.push.ensures.value) way.self-long-is
+        ∙ placed-some ready (map f long) way.new.result
+        ∙ ap₂ (λ (a : List (List ℕ)) (b : List ℕ). a ++ [ b ]) before (is ∙ as_child true short)
+    | inr way ↦
+        let not_short : ltb (length node) 32 ≡ false = grind only (way.if-len-lt32.is, known.len.ensures.value) in
+        ap₂ (λ (r : List (Option (List ℕ))) (l : List (List ℕ)). placed r (map f l))
+          (way.self-ready-is ∙ way.push-else-len-lt32.ensures.value)
+          (way.self-long-is ∙ way.push-else-len-lt32-2.ensures.value)
+        ∙ ap (placed (ready ++ [ None ])) (map-append f long [ node ])
+        ∙ placed-none ready (map f long) (f node) (known.invariant_of-self.waiting ∙ sym (length-map f long))
+        ∙ ap₂ (λ (a : List (List ℕ)) (b : List ℕ). a ++ [ b ]) before (as_child false not_short)
+    ])
+
+map-map : (f g : List ℕ → List ℕ) (a : List (List ℕ)) → map f (map g a) ≡ map (λ (it : List ℕ). f (g it)) a
+map-map _ _ [] = refl
+map-map f g (x ∷ a) = ap (λ (l : List (List ℕ)). f (g x) ∷ l) (map-map f g a)
+
+-- The hash that is next
+next_hash : (hashes : List (List ℕ)) (at : ℕ) {hash : List ℕ} → get_elem? hashes at ≡ Some hash
+    → drop at hashes ≡ hash ∷ drop (suc at) hashes
+next_hash [] _ is = absurd (grind (is))
+next_hash (_ ∷ _) zero is = grind (is)
+next_hash (_ ∷ rest) (suc at) is = next_hash rest at is
+
+pub rows-impl-Row-done-loop-child-init {𝓁} : needs.rows-impl-Row-done-loop-child-init-goal {𝓁}
+rows-impl-Row-done-loop-child-init known =
+    let it = known.fields_of-self in
+    let hashes : known.keccak256_each-hashes.result ≡ map keccak256 it.long =
+      known.keccak256_each-hashes.ensures.value ∙ ap (map keccak256) known.deref.ensures.value in
+    let ready : known.into_iter.result ≡ it.ready = grind only (with_elements, known.into_iter.ensures.value) in
+    ( ap₂ (λ (a : List (List ℕ)) (r : List (Option (List ℕ))).
+          a ++ placed r (map string known.keccak256_each-hashes.result)) known.with_capacity-all.ensures.value ready
+      ∙ ap (λ (h : List (List ℕ)). placed it.ready (map string h)) hashes
+      ∙ ap (placed it.ready) (map-map string keccak256 it.long) ∙ sym it.is
+    , omega only (ap waiting ready, known.invariant_of-self.waiting, ap length hashes, length-map keccak256 it.long))
+
+pub rows-impl-Row-done-loop-child-preserved {𝓁} : needs.rows-impl-Row-done-loop-child-preserved-goal {𝓁}
+rows-impl-Row-done-loop-child-preserved known =
+    let now = known.loop-child in
+    let all = now.all in
+    let rest = known.borrow-next.new in
+    let hashes = known.keccak256_each-hashes.result in
+    let step : now.child-iterator ≡ known.in-Some.field-0 ∷ rest =
+      grind only (with_elements, known.next.ensures.value, known.in-Some.is) in
+    elim known.match-child.branch [
+      inl way ↦
+        let child = way.in-Some-child.field-0 in
+        let first : now.child-iterator ≡ Some child ∷ rest =
+          step ∙ ap (λ (it : Option (List ℕ)). it ∷ rest) way.in-Some-child.is in
+        ( ap₂ (λ (a : List (List ℕ)) (n : ℕ). a ++ placed rest (map string (drop n hashes)))
+            (way.all-is ∙ way.push.ensures.value) way.at-is
+          ∙ append_assoc all [ child ] (placed rest (map string (drop now.at hashes)))
+          ∙ ap (λ (it : List (Option (List ℕ))). all ++ placed it (map string (drop now.at hashes))) (sym first)
+          ∙ now.invariant.0
+        , omega only (way.at-is, now.invariant.1, ap waiting first))
+    | inr way ↦
+        let first : now.child-iterator ≡ None ∷ rest =
+          step ∙ ap (λ (it : Option (List ℕ)). it ∷ rest) way.in-None.is in
+        let at : get_elem? hashes now.at ≡ Some way.element-value.value =
+          ap (λ (it : List (List ℕ)). get_elem? it now.at) (sym way.deref-in-None.ensures.value)
+          ∙ way.element-value.is in
+        let next : known.match-child.at ≡ suc now.at = omega only (way.at-is, way.at.is) in
+        ( ap₂ (λ (a : List (List ℕ)) (n : ℕ). a ++ placed rest (map string (drop n hashes)))
+            (way.all-is ∙ way.push-in-None.ensures.value
+              ∙ ap (λ (it : List ℕ). all ++ [ it ]) way.hashed.ensures.value) next
+          ∙ append_assoc all [ string way.element-value.value ] (placed rest (map string (drop (suc now.at) hashes)))
+          ∙ ap (λ (it : List (List ℕ)). all ++ placed (None ∷ rest) (map string it)) (sym (next_hash hashes now.at at))
+          ∙ ap (λ (it : List (Option (List ℕ))). all ++ placed it (map string (drop now.at hashes))) (sym first)
+          ∙ now.invariant.0
+        , omega only (next, now.invariant.1, ap waiting first))
+    ]

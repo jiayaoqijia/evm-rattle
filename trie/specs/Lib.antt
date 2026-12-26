@@ -190,3 +190,25 @@ Puts entry before after =
 
 abbrev pub Removes : List ℕ → Tree → Tree → Type 0
 Removes path before after = (after.level ≡ before.level) × Reorders (without path before.entries) after.entries
+
+-- f 0, f 1, .., f (count - 1)
+abbrev pub listed : (ℕ → List ℕ) → (count : ℕ) → List (List ℕ)
+listed _ zero = []
+listed f (suc count) = listed f count ++ [ f count ]
+
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (it ∷ rest) = it ++ joined rest
+
+-- How many children wait for their hash
+abbrev pub waiting : List (Option (List ℕ)) → ℕ
+waiting [] = 0
+waiting (none ∷ rest) = suc (waiting rest)
+waiting (some _ ∷ rest) = waiting rest
+
+-- The children, with the next hash for each one that waits
+abbrev pub placed : List (Option (List ℕ)) → List (List ℕ) → List (List ℕ)
+placed [] _ = []
+placed (some it ∷ rest) hashes = it ∷ placed rest hashes
+placed (none ∷ rest) [] = [] ∷ placed rest []
+placed (none ∷ rest) (hash ∷ hashes) = hash ∷ placed rest hashes

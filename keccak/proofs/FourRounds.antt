@@ -1,0 +1,22 @@
+-- The rounds of four states at once
+from RattleGenerated.Prelude use ThisTarget
+mod FourRounds ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌
+from Rattle.keccak.crate.needs use four-permute_four-loop-i-init-goal
+from Rattle.keccak.crate.proofs.Lists use twenty_five
+from Rattle.keccak.specs use one_of
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub four-permute_four-loop-i-init {𝓁} : four-permute_four-loop-i-init-goal {𝓁}
+four-permute_four-loop-i-init known =
+    let all = twenty_five known.args.state known.ranges.state-length
+      known.element-state.is known.element-state-2.is known.element-state-3.is known.element-state-4.is
+      known.element-state-5.is known.element-state-6.is known.element-state-7.is known.element-state-8.is
+      known.element-state-9.is known.element-state-10.is known.element-state-11.is known.element-state-12.is
+      known.element-state-13.is known.element-state-14.is known.element-state-15.is known.element-state-16.is
+      known.element-state-17.is known.element-state-18.is known.element-state-19.is known.element-state-20.is
+      known.element-state-21.is known.element-state-22.is known.element-state-23.is known.element-state-24.is
+      known.element-state-25.is in
+    (omega only, refl, λ k _. ap (one_of k) (sym all))

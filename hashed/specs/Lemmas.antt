@@ -1,8 +1,8 @@
 -- What `set` and `root` do to the trie and to the names
 
-from Prim.Native.Nat use ℕ, suc, ◌%◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, suc, zero, ◌%◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use of_big_endian
-from Rattle.hashed.specs use HasName, Leaves, Named, holds, is_name, listed, number_of, path, shown
+from Rattle.hashed.specs use HasName, Named, holds, is_name, listed, number_of, path, shown
 from Rattle.tables.specs use Rising, RisingFrom, has, is_held, update
 from Rattle.trie.specs use All, Entry, Reorders, find, nibbles, root, with_entry, without
 from Rattle.trie.specs.Lemmas.Finding use
@@ -10,11 +10,22 @@ from Rattle.trie.specs.Lemmas.Finding use
 from Rattle.trie.specs.Lemmas.Kept use all_append, all_without
 from Rattle.trie.specs.Lemmas.Order use Apart, all_order, apart_order
 from native.Bool use eqb
+from native.List use drop, get_elem?
 from std.Bool use Bool, cond, false, true
-from std.List use List, Permᴰ, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use Option, none, some, some-injective
-from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Hashes that were worked out together
+
+-- The next one
+pub next_of : {A : Type 0} (at : ℕ) (all : List A) {first : A} {rest : List A} → drop at all ≡ first ∷ rest
+  → (get_elem? all at ≡ some first) × (drop (suc at) all ≡ rest)
+next_of zero [] is = absurd (grind (is))
+next_of (suc _) [] is = absurd (grind (is))
+next_of zero (_ ∷ _) is = (grind (is) , grind (is))
+next_of (suc at) (_ ∷ all) is = next_of at all is
 
 -- ---- Names
 

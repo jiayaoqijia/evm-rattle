@@ -6,6 +6,7 @@ use std::marker::Model;
 use word::U256;
 
 use crate::paths::{compact, nibbles, shared};
+use crate::rows::{put_all, Row, Short, FULL};
 
 /// A key as nibbles, and its value
 #[derive(Drop)]
@@ -87,7 +88,7 @@ pub(crate) fn node(entries: &[Entry], level: usize, fuel: usize) -> Vec<u8>
     }
     let first = &entries[0];
     let size = first.path.len();
-    let mut inside = Vec::new();
+    let mut inside = Vec::with_capacity(FULL);
     if entries.len() == 1 {
         let from = if level < size { level } else { size };
         put_string(&mut inside, &compact(&first.path[from..], true));
@@ -103,18 +104,20 @@ pub(crate) fn node(entries: &[Entry], level: usize, fuel: usize) -> Vec<u8>
         put_string(&mut inside, &compact(&first.path[level..level + same], false));
         put_child(&mut inside, &node(entries, level + same, fuel - 1));
     } else {
+        let mut row = Row::new();
         let mut nibble = 0u8;
         while nibble < 16 {
             let part = under(entries, level, nibble);
             if part.len() == 0 {
-                inside.push(0x80);
+                row.put(Short::new(&[0x80]));
             } else {
                 let reach = part[0].path.len();
                 prove! { level < reach };
-                put_child(&mut inside, &node(&part, level + 1, fuel - 1));
+                row.push(node(&part, level + 1, fuel - 1));
             }
             nibble += 1;
         }
+        put_all(&mut inside, &row.done());
         put_string(&mut inside, &ended(entries, level));
     }
     put_list(&mut out, &inside);

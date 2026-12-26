@@ -11,6 +11,8 @@
 from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
 from native.List use drop, get_or, length, replicate, take
+
+pub mod Lanes
 from std.List use List, [], ◌++◌, ◌∷◌
 
 pub mod Lemmas
@@ -145,3 +147,14 @@ to_bytes (w ∷ rest) = little_endian 8 w ++ to_bytes rest
 -- The output is shorter than a block, so it is the start of the state after the last block.
 abbrev pub keccak256 : List ℕ → List ℕ
 keccak256 message = take 32 (to_bytes (absorb (length (pad message) / 136) (pad message)))
+
+-- ---- Several messages at once
+
+-- State number k of several that are kept together: each element has the same lane of all of them.
+abbrev pub one_of : ℕ → List (ℕ → ℕ) → List ℕ
+one_of _ [] = []
+one_of k (lane ∷ rest) = lane k ∷ one_of k rest
+
+-- A state after one more block, given as its 136 bytes
+abbrev pub mixed : (state bytes : List ℕ) → List ℕ
+mixed state bytes = keccak_f (xor state (of_bytes (bytes ++ replicate 64 0)))

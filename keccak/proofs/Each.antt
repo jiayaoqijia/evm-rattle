@@ -1,0 +1,350 @@
+-- Several messages in the four lanes
+from RattleGenerated.Prelude use ThisTarget
+mod Each ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use inl, inr, ◌⊎◌
+from Rattle.keccak.crate.needs use
+    each-keccak256_each-loop-w0-preserved-goal, each-keccak256_each-returns-goal,
+    each-keccak256_each-returns-then-count-eq1-goal,
+    each-keccak256_each-turn-requires-clause-stepped-goal,
+    each-keccak256_each-turn-then-left-gt0-2-requires-clause-stepped-goal,
+    each-keccak256_each-turn-then-left-gt0-3-requires-clause-stepped-goal,
+    each-keccak256_each-turn-then-left-gt0-requires-clause-stepped-goal, each-piece-overflow_sub-result-goal,
+    each-piece-returns-clause-fits-goal, each-piece-returns-clause-more-goal,
+    each-started-returns-clause-more-goal, each-turn-returns-clause-its-goal,
+    each-turn-returns-clause-keeps-goal, each-turn-returns-clause-less-goal
+from Rattle.keccak.crate.proofs.Lists use read
+from Rattle.keccak.crate.proofs.Sponge use absorbed
+from Rattle.keccak.specs use absorb, block, fill, keccak256, mixed, one_of, to_bytes
+from Rattle.keccak.specs.Lanes use Lane, Right, Stepped, blocks, from as from_state, last_of, message_of, to_come
+from Rattle.keccak.types use each-Work
+from native.List use drop, get_elem?, get_or, length, replicate, set, take
+from std.Bool use Bool, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use some, some-injective
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists
+
+-- A write changes the element there, and no other.
+put : {A : Type 0} {d : A} (list : List A) (i j : ℕ) (v : A)
+    → ((i ≡ j) × (get_or (set list i v) j d ≡ v)) ⊎ (get_or (set list i v) j d ≡ get_or list j d)
+put [] _ _ _ = inr refl
+put (_ ∷ _) zero zero v = inl (refl, refl)
+put (_ ∷ _) zero (suc _) _ = inr refl
+put (_ ∷ _) (suc _) zero _ = inr refl
+put (_ ∷ rest) (suc i) (suc j) v = elim (put rest i j v) [
+      inl (same, is) ↦ inl (ap suc same, is)
+    | inr is ↦ inr is
+    ]
+
+put_there : {A : Type 0} {d : A} (list : List A) (i : ℕ) (v : A) → i < length list → get_or (set list i v) i d ≡ v
+put_there [] _ _ inside = absurd (omega only inside)
+put_there (_ ∷ _) zero _ _ = refl
+put_there (_ ∷ rest) (suc i) v inside = put_there rest i v (omega only inside)
+
+-- The next message leaves the ones to come.
+taken : (messages : List (List ℕ)) (i : ℕ) → i < length messages
+    → to_come (drop i messages) ≡ blocks (get_or messages i []) + to_come (drop (suc i) messages)
+taken [] _ inside = absurd (omega only inside)
+taken (_ ∷ _) zero _ = refl
+taken (_ ∷ rest) (suc i) inside = taken rest i (omega only inside)
+
+all_right : (messages digests : List (List ℕ)) → length digests ≡ length messages
+    → ((j : ℕ) → j < length messages → Right messages digests j) → digests ≡ map keccak256 messages
+all_right [] [] _ _ = refl
+all_right [] (_ ∷ _) same _ = absurd (omega only same)
+all_right (_ ∷ _) [] same _ = absurd (omega only same)
+all_right (_ ∷ messages) (_ ∷ digests) same each =
+    ap₂ ◌∷◌ (each 0 omega) (all_right messages digests (omega only same) λ j inside. each (suc j) (omega only inside))
+
+single : {A : Type 0} (list : List A) {x : A} → length list ≡ 1 → get_elem? list 0 ≡ some x → list ≡ [ x ]
+single [] one _ = absurd (omega only one)
+single (_ ∷ []) _ is = ap (λ it. [ it ]) (some-injective _ _ is)
+single (_ ∷ _ ∷ _) one _ = absurd (omega only one)
+
+-- ---- One lane
+
+pub each-started-returns-clause-more {𝓁} : each-started-returns-clause-more-goal {𝓁}
+each-started-returns-clause-more known inside = elim known.if-who-len.branch [
+      inl way ↦
+        let bytes = way.deref-message.result.now in
+        let is : get_or known.args.messages.now known.args.who [] ≡ bytes =
+          read known.args.messages.now known.args.who way.element-messages.is ∙ sym way.deref-message.ensures.value in
+        let whole : way.whole.result ≡ length bytes / 136 =
+          way.whole.is ∙ ap (λ n. n / 136) way.len-then-who-len.ensures.value in
+        (ap (λ (it : each-Work). it.left) way.value-is
+          ∙ (let next : way.whole.result + 1 ≡ blocks bytes = omega only whole in next) ∙ ap blocks (sym is),
+        ap (λ (it : each-Work). it.last) way.value-is ∙ way.last_block.ensures.value
+          ∙ ap (λ n. drop (136 * n) bytes ++ fill (136 * n + 135 - length bytes)) whole ∙ ap last_of (sym is))
+    | inr way ↦ absurd (omega only (inside, way.if-who-len.is, known.len.ensures.value))
+    ]
+
+pub each-piece-overflow_sub-result {𝓁} : each-piece-overflow_sub-result-goal {𝓁}
+each-piece-overflow_sub-result known =
+    let messages = known.args.messages.now in
+    let is = read {d = []} messages known.args.work.now.who known.element-messages.is
+      ∙ sym known.deref-message.ensures.value in
+    let some_left : 0 < known.args.work.now.left = omega only known.if-left-gt1.is in
+    omega only ((known.requires some_left).1, ap length is, known.len.ensures.value)
+
+pub each-piece-returns-clause-fits {𝓁} : each-piece-returns-clause-fits-goal {𝓁}
+each-piece-returns-clause-fits known = elim known.if-left-gt1.branch [
+      inl way ↦
+        let messages = known.args.messages.now in
+        let is = read {d = []} messages known.args.work.now.who way.element-messages.is
+          ∙ sym way.deref-message.ensures.value in
+        let some_left : 0 < known.args.work.now.left = omega only way.if-left-gt1.is in
+        omega only (ap (λ it. it.1) way.value-is, ap (λ it. length it.0.now) way.value-is, way.len.ensures.value,
+          way.if-left-gt1.is, (known.requires some_left).1, ap length is)
+    | inr way ↦ omega only (ap (λ it. it.1) way.value-is, ap (λ it. length it.0.now) way.value-is,
+        known.ranges.work-last-length)
+    ]
+
+pub each-piece-returns-clause-more {𝓁} : each-piece-returns-clause-more-goal {𝓁}
+each-piece-returns-clause-more known more = elim known.if-left-gt1.branch [
+      inl way ↦
+        let messages = known.args.messages.now in
+        let left = known.args.work.now.left in
+        let bytes = way.deref-message.result.now in
+        let is : message_of messages known.args.work.now ≡ bytes =
+          read messages known.args.work.now.who way.element-messages.is ∙ sym way.deref-message.ensures.value in
+        let count : way.len.result / 136 + 1 - left ≡ blocks (message_of messages known.args.work.now) - left =
+          omega only (way.len.ensures.value, ap length is) in
+        ap (λ it. take 136 (drop it.1 it.0.now)) way.value-is
+        ∙ ap₂ (λ n it. take 136 (drop (136 * n) it)) count (sym is)
+    | inr way ↦ absurd (omega only (more, way.if-left-gt1.is))
+    ]
+
+-- What a turn with one block left makes of the digests
+noted : (messages old : List (List ℕ)) (new : List (List ℕ)) (who : ℕ) (digest : List ℕ) → new ≡ set old who digest
+    → digest ≡ keccak256 (get_or messages who []) → (j : ℕ) → Right messages old j → Right messages new j
+noted messages old new who digest is right j before = elim (put {d = []} old who j digest) [
+      inl (same, there) ↦ ap (λ it. get_or it j []) is ∙ there ∙ right ∙ ap (λ i. keccak256 (get_or messages i [])) same
+    | inr other ↦ ap (λ it. get_or it j []) is ∙ other ∙ before
+    ]
+
+pub each-turn-returns-clause-keeps {𝓁} : each-turn-returns-clause-keeps-goal {𝓁}
+each-turn-returns-clause-keeps known j before =
+    let messages = known.args.messages.now in
+    elim known.if-left-gt1.branch [
+      inl way ↦ ap (λ it. get_or it j []) way.end-out ∙ before
+    | inr way ↦ elim way.if-left-eq1.branch [
+        inl last ↦
+          noted messages known.args.out.old known.args.out.new known.args.work.old.who last.digest_of-deref_mut.result
+            (sym last.deref_mut.ensures.after ∙ last.end-value
+              ∙ ap (λ it. set it known.args.work.old.who last.digest_of-deref_mut.result)
+                last.deref_mut.ensures.before)
+            (last.digest_of-deref_mut.ensures.value ∙ known.requires.stepped.1 last.if-left-eq1.is) j before
+      | inr none ↦ ap (λ it. get_or it j []) none.end-out ∙ before
+      ]
+    ]
+
+pub each-turn-returns-clause-its {𝓁} : each-turn-returns-clause-its-goal {𝓁}
+each-turn-returns-clause-its known j (busy, is) =
+    let messages = known.args.messages.now in
+    let who = known.args.work.old.who in
+    elim known.if-left-gt1.branch [
+      inl way ↦
+        let same = known.end-work ∙ way.work-is in
+        inr (omega only (ap (λ (it : each-Work). it.left) same, way.if-left-gt1.is),
+          ap (λ (it : each-Work). it.who) same ∙ is)
+    | inr way ↦ elim way.if-left-eq1.branch [
+        inl last ↦
+          let digest = last.digest_of-deref_mut.result in
+          let new : known.args.out.new ≡ set known.args.out.old who digest =
+            sym last.deref_mut.ensures.after ∙ last.end-value
+            ∙ ap (λ it. set it who digest) last.deref_mut.ensures.before in
+          let inside : who < length known.args.out.old =
+            omega only ((known.requires.busy busy).0, known.requires.room) in
+          inl (ap (λ i. get_or known.args.out.new i []) (sym is) ∙ ap (λ it. get_or it who []) new
+            ∙ put_there known.args.out.old who digest inside ∙ last.digest_of-deref_mut.ensures.value
+            ∙ known.requires.stepped.1 last.if-left-eq1.is ∙ ap (λ i. keccak256 (get_or messages i [])) is)
+      | inr none ↦ absurd (none.if-left-eq1.is (omega only (busy, way.if-left-gt1.is)))
+      ]
+    ]
+
+pub each-turn-returns-clause-less {𝓁} : each-turn-returns-clause-less-goal {𝓁}
+each-turn-returns-clause-less known =
+    let messages = known.args.messages.now in
+    let old = known.args.next.old in
+    elim known.if-left-gt1.branch [
+      inl way ↦
+        let left = ap (λ (it : each-Work). it.left) (known.end-work ∙ way.work-is) in
+        let next = ap (λ n. to_come (drop n messages)) (known.end-next ∙ way.next-is) in
+        omega only (left, next, way.if-left-gt1.is)
+    | inr way ↦ elim way.if-left-eq1.branch [
+        inl last ↦
+          let left = ap (λ (it : each-Work). it.left) (known.end-work ∙ way.work-is ∙ last.work-is) in
+          let next = known.end-next ∙ way.next-is ∙ last.next-is in
+          elim last.if-next-len.branch [
+            inl some_left ↦
+              let inside : old < length messages = omega only (some_left.if-next-len.is, last.len.ensures.value) in
+              let after : known.args.next.new ≡ suc old = omega only (next, some_left.next-is) in
+              omega only (left, (last.started-work.ensures.more inside).0, taken messages old inside,
+                ap (λ n. to_come (drop n messages)) after, last.if-left-eq1.is)
+          | inr none ↦
+              let outside : length messages ≤ old = omega only (none.if-next-len.is, last.len.ensures.value) in
+              omega only (left, last.started-work.ensures.idle outside,
+                ap (λ n. to_come (drop n messages)) (next ∙ none.next-is), last.if-left-eq1.is)
+          ]
+      | inr none ↦
+          let left = ap (λ (it : each-Work). it.left) (known.end-work ∙ way.work-is ∙ none.work-is) in
+          let next = ap (λ n. to_come (drop n messages)) (known.end-next ∙ way.next-is ∙ none.next-is) in
+          let idle : known.args.work.old.left ≡ 0 =
+            let cases : (known.args.work.old.left ≡ 0) ⊎ (known.args.work.old.left ≡ 1) =
+              omega only way.if-left-gt1.is in
+            elim cases [ inl it ↦ it | inr one ↦ absurd (none.if-left-eq1.is one) ] in
+          omega only (left, next, idle)
+      ]
+    ]
+
+-- ---- All four lanes
+
+starts : (fresh : Bool) {state start : List ℕ} → (fresh ≡ true → start ≡ replicate 25 0)
+    → (fresh ≡ false → start ≡ state) → start ≡ from_state fresh state
+starts true empties _ = empties refl
+starts false _ keeps = keeps refl
+
+-- A lane's next block goes into its state.
+stepped : (messages : List (List ℕ)) (next : ℕ) (work : each-Work) (state : List ℕ) {start after bytes : List ℕ}
+    → Lane messages next work state → start ≡ from_state work.fresh state → after ≡ mixed start bytes
+    → (1 < work.left →
+      bytes ≡ block (message_of messages work) (blocks (message_of messages work) - work.left))
+    → (work.left ≡ 1 → bytes ≡ take 136 work.last)
+    → Stepped messages work after
+stepped messages next work state {bytes = bytes} lane begins is more end =
+    let message = message_of messages work in
+    let into : (it : List ℕ) → List ℕ = λ it. mixed it bytes in
+    (λ many.
+      let busy : 0 < work.left = omega only many in
+      let (_, few, _, so_far) = lane.1 busy in
+      let next : suc (blocks message - work.left) ≡ suc (blocks message) - work.left = omega only few in
+      is ∙ ap₂ mixed (begins ∙ so_far) (more many) ∙ ap (λ n. absorb n message) next,
+    λ one.
+      let busy : 0 < work.left = omega only one in
+      let (_, _, last, so_far) = lane.1 busy in
+      let whole : blocks message - work.left ≡ length message / 136 = omega only one in
+      ap (λ it. take 32 (to_bytes it))
+        (is ∙ ap₂ mixed (begins ∙ so_far ∙ ap (λ n. absorb n message) whole) (end one)
+          ∙ absorbed message (absorb (length message / 136) message) work.last (length message / 136) refl refl last))
+
+later : (messages : List (List ℕ)) (next then : ℕ) (work : each-Work) (state : List ℕ) → next ≤ then
+    → Lane messages next work state → Lane messages then work state
+later _ _ _ _ _ more lane = (λ idle. omega only (lane.0 idle, more), lane.1)
+
+pub each-keccak256_each-turn-requires-clause-stepped {𝓁} : each-keccak256_each-turn-requires-clause-stepped-goal {𝓁}
+each-keccak256_each-turn-requires-clause-stepped known =
+    let start = known.emptied-start.ensures in
+    let lane = known.loop-w0.invariant.2 in
+    stepped known.args.messages.now known.loop-w0.next known.loop-w0.w0 (one_of 0 known.loop-w0.state) lane
+      (starts known.loop-w0.w0.fresh (start.empties 0 omega) (start.keeps 0 omega))
+      known.absorb_four-state.ensures.lane0 known.piece-b0.ensures.more known.piece-b0.ensures.end
+
+pub each-keccak256_each-turn-then-left-gt0-requires-clause-stepped {𝓁} :
+    each-keccak256_each-turn-then-left-gt0-requires-clause-stepped-goal {𝓁}
+each-keccak256_each-turn-then-left-gt0-requires-clause-stepped known =
+    let start = known.emptied-start.ensures in
+    let lane = known.loop-w0.invariant.3 in
+    stepped known.args.messages.now known.loop-w0.next known.loop-w0.w1 (one_of 1 known.loop-w0.state) lane
+      (starts known.loop-w0.w1.fresh (start.empties 1 omega) (start.keeps 1 omega))
+      known.absorb_four-state.ensures.lane1 known.piece-b1.ensures.more known.piece-b1.ensures.end
+
+pub each-keccak256_each-turn-then-left-gt0-2-requires-clause-stepped {𝓁} :
+    each-keccak256_each-turn-then-left-gt0-2-requires-clause-stepped-goal {𝓁}
+each-keccak256_each-turn-then-left-gt0-2-requires-clause-stepped known =
+    let start = known.emptied-start.ensures in
+    let lane = known.loop-w0.invariant.4 in
+    stepped known.args.messages.now known.loop-w0.next known.loop-w0.w2 (one_of 2 known.loop-w0.state) lane
+      (starts known.loop-w0.w2.fresh (start.empties 2 omega) (start.keeps 2 omega))
+      known.absorb_four-state.ensures.lane2 known.piece-b2.ensures.more known.piece-b2.ensures.end
+
+pub each-keccak256_each-turn-then-left-gt0-3-requires-clause-stepped {𝓁} :
+    each-keccak256_each-turn-then-left-gt0-3-requires-clause-stepped-goal {𝓁}
+each-keccak256_each-turn-then-left-gt0-3-requires-clause-stepped known =
+    let start = known.emptied-start.ensures in
+    let lane = known.loop-w0.invariant.5 in
+    stepped known.args.messages.now known.loop-w0.next known.loop-w0.w3 (one_of 3 known.loop-w0.state) lane
+      (starts known.loop-w0.w3.fresh (start.empties 3 omega) (start.keeps 3 omega))
+      known.absorb_four-state.ensures.lane3 known.piece-b3.ensures.more known.piece-b3.ensures.end
+
+pub each-keccak256_each-loop-w0-preserved {𝓁} : each-keccak256_each-loop-w0-preserved-goal {𝓁}
+each-keccak256_each-loop-w0-preserved known =
+    let messages = known.args.messages.now in
+    let state = known.absorb_four-state.result in
+    let last = known.borrow-turn-then-left-gt0-10.new in
+    let n1 = known.turn-then-left-gt0.ensures.next.0 in
+    let n2 = known.turn-then-left-gt0-2.ensures.next.0 in
+    let n3 = known.turn-then-left-gt0-3.ensures.next.0 in
+    (known.turn-then-left-gt0-3.ensures.next.1, known.turn-then-left-gt0-3.ensures.room,
+      later messages known.borrow-turn-then-left-gt0.new last known.borrow-turn.new (one_of 0 state)
+        (omega only (n1, n2, n3)) known.turn.ensures.lane,
+      later messages known.borrow-turn-then-left-gt0-4.new last known.borrow-turn-then-left-gt0-3.new (one_of 1 state)
+        (omega only (n2, n3)) known.turn-then-left-gt0.ensures.lane,
+      later messages known.borrow-turn-then-left-gt0-7.new last known.borrow-turn-then-left-gt0-6.new (one_of 2 state)
+        n3 known.turn-then-left-gt0-2.ensures.lane, known.turn-then-left-gt0-3.ensures.lane,
+      λ j below.
+        let places : (j < known.loop-w0.next)
+            ⊎ ((known.loop-w0.next ≤ j) × (j < known.borrow-turn-then-left-gt0.new))
+            ⊎ ((known.borrow-turn-then-left-gt0.new ≤ j) × (j < known.borrow-turn-then-left-gt0-4.new))
+            ⊎ ((known.borrow-turn-then-left-gt0-4.new ≤ j) × (j < known.borrow-turn-then-left-gt0-7.new))
+            ⊎ ((known.borrow-turn-then-left-gt0-7.new ≤ j) × (j < known.borrow-turn-then-left-gt0-10.new)) =
+          omega only below in
+        elim places [
+          inl before ↦ elim (known.loop-w0.invariant.6 j before) [
+            inl right ↦
+                inl (known.turn-then-left-gt0-3.ensures.keeps j (known.turn-then-left-gt0-2.ensures.keeps j
+                  (known.turn-then-left-gt0.ensures.keeps j (known.turn.ensures.keeps j right))))
+          | inr (inl has) ↦ elim (known.turn.ensures.its j has) [
+                inl right ↦
+                    inl (known.turn-then-left-gt0-3.ensures.keeps j (known.turn-then-left-gt0-2.ensures.keeps j
+                      (known.turn-then-left-gt0.ensures.keeps j right)))
+              | inr has ↦ inr (inl has)
+              ]
+          | inr (inr (inl has)) ↦ elim (known.turn-then-left-gt0.ensures.its j has) [
+                inl right ↦
+                    inl (known.turn-then-left-gt0-3.ensures.keeps j (known.turn-then-left-gt0-2.ensures.keeps j right))
+              | inr has ↦ inr (inr (inl has))
+              ]
+          | inr (inr (inr (inl has))) ↦ elim (known.turn-then-left-gt0-2.ensures.its j has) [
+                inl right ↦ inl (known.turn-then-left-gt0-3.ensures.keeps j right)
+              | inr has ↦ inr (inr (inr (inl has)))
+              ]
+          | inr (inr (inr (inr has))) ↦ elim (known.turn-then-left-gt0-3.ensures.its j has) [
+                inl right ↦ inl right
+              | inr has ↦ inr (inr (inr (inr has)))
+              ]
+          ]
+        | inr (inl (from, to)) ↦ inr (inl (known.turn.ensures.takes j from to))
+        | inr (inr (inl (from, to))) ↦ inr (inr (inl (known.turn-then-left-gt0.ensures.takes j from to)))
+        | inr (inr (inr (inl (from, to)))) ↦ inr (inr (inr (inl (known.turn-then-left-gt0-2.ensures.takes j from to))))
+        | inr (inr (inr (inr (from, to)))) ↦ inr (inr (inr (inr (known.turn-then-left-gt0-3.ensures.takes j from to))))
+        ])
+
+pub each-keccak256_each-returns {𝓁} : each-keccak256_each-returns-goal {𝓁}
+each-keccak256_each-returns known =
+    let messages = known.args.messages.now in
+    let (_, room, l0, _, _, _, held) = known.loop-w0.invariant in
+    let e0 = known.if-left-gt0.is in
+    let e1 = known.if-left-gt0-else-left-gt0.is in
+    let e2 = known.if-left-gt0-else-left-gt0-2.is in
+    let e3 = known.if-left-gt0-else-left-gt0-3.is in
+    let all : length messages ≤ known.loop-w0.next = l0.0 (omega only e0) in
+    all_right messages known.loop-w0.out room λ j inside.
+      elim (held j (omega only (inside, all))) [
+        inl right ↦ right
+      | inr (inl (busy, _)) ↦ absurd (omega only (busy, e0))
+      | inr (inr (inl (busy, _))) ↦ absurd (omega only (busy, e1))
+      | inr (inr (inr (inl (busy, _)))) ↦ absurd (omega only (busy, e2))
+      | inr (inr (inr (inr (busy, _)))) ↦ absurd (omega only (busy, e3))
+      ]
+
+pub each-keccak256_each-returns-then-count-eq1 {𝓁} : each-keccak256_each-returns-then-count-eq1-goal {𝓁}
+each-keccak256_each-returns-then-count-eq1 known =
+    known.vec!from_array.ensures.value
+    ∙ ap (λ it. it ∷ [])
+      (known.vec!keccak256.ensures.value ∙ ap keccak256 known.vec!deref.ensures.value)
+    ∙ sym (ap (map keccak256)
+      (single known.args.messages.now (sym known.len-count.ensures.value ∙ known.if-count-eq1.is)
+        known.element-messages.is))

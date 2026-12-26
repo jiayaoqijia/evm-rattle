@@ -4,7 +4,11 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
 
+pub mod Blocks
 pub mod Checks
+pub mod Each
+pub mod Four
+pub mod FourRounds
 pub mod Hash
 pub mod Lists
 pub mod Permutation
